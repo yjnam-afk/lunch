@@ -27,9 +27,9 @@
         <div class="moods" id="moods"></div>
       </div>
       <div class="opt-row">
-        <div class="opt"><span class="mood-label">1인 예산</span><div class="seg" id="budgets"></div></div>
-        <div class="opt"><span class="mood-label">인원</span><div class="seg" id="parties"></div></div>
-        <div class="opt"><span class="mood-label">추천 방식</span><div class="seg" id="prefs"></div></div>
+        <div class="opt"><span class="mood-label">1인 예산</span><div class="seg" id="budgets"></div><select class="opt-sel" id="budgetSel" aria-label="1인 예산"></select></div>
+        <div class="opt"><span class="mood-label">인원</span><div class="seg" id="parties"></div><select class="opt-sel" id="partySel" aria-label="인원"></select></div>
+        <div class="opt"><span class="mood-label">추천 방식</span><div class="seg" id="prefs"></div><select class="opt-sel" id="prefSel" aria-label="추천 방식"></select></div>
       </div>
     </section>
 
@@ -95,7 +95,7 @@
   </main>
 
   <!-- 상세 / 평가 -->
-  <dialog id="dlgDetail"><div class="dlg-body" id="detail"></div></dialog>
+  <dialog id="dlgDetail"><div class="dlg-x"><button type="button" data-close aria-label="닫기">✕</button></div><div class="dlg-body" id="detail"></div></dialog>
 
   <!-- 추가 / 수정 -->
   <dialog id="dlgEdit">
@@ -143,7 +143,7 @@
   </dialog>
 
   <!-- 내 방문 기록 -->
-  <dialog id="dlgLog"><div class="dlg-body" id="log"></div></dialog>
+  <dialog id="dlgLog"><div class="dlg-x"><button type="button" data-close aria-label="닫기">✕</button></div><div class="dlg-body" id="log"></div></dialog>
 
   <!-- 위치 -->
   <dialog id="dlgLoc">

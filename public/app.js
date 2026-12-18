@@ -848,6 +848,11 @@ function renderHero() {
     `<button type="button" class="${(state.party || null) === p.n ? 'on' : ''}" data-party="${p.n ?? ''}">${p.label}</button>`).join('');
   $('#prefs').innerHTML = PREFS.map(([k, label]) =>
     `<button type="button" class="${state.pref === k ? 'on' : ''}" data-pref="${k}">${label}</button>`).join('');
+  // 모바일에서는 같은 선택을 한 줄짜리 선택 상자로 보여 준다
+  const opts = (list, cur) => list.map(([v, label]) => `<option value="${v ?? ''}"${String(cur ?? '') === String(v ?? '') ? ' selected' : ''}>${label}</option>`).join('');
+  $('#budgetSel').innerHTML = opts(BUDGETS.map(([v, l]) => [v, v ? '예산 ' + l : '예산 상관없음']), state.budget);
+  $('#partySel').innerHTML = opts(PARTIES.map(p => [p.n, p.n ? '인원 ' + p.label : '인원 상관없음']), state.party);
+  $('#prefSel').innerHTML = opts(PREFS, state.pref);
 
   $('#moods').innerHTML = MOODS.map(m =>
     `<button type="button" class="mood${state.mood === m.key ? ' on' : ''}" data-mood="${m.key}" aria-pressed="${state.mood === m.key}"><span>${m.icon}</span>${m.label}</button>`).join('');
@@ -1053,7 +1058,6 @@ function renderDetail(reviews) {
         <h2>${esc(r._name)}${r._new ? ' <span class="new-tag">NEW</span>' : ''}</h2>
         <div class="rating">${ratingHtml(r)}</div>
       </div>
-      <button class="btn small" data-close>닫기</button>
     </div>
     ${r._reasons.length ? `<div class="why big">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</div>` : ''}
     <dl class="d-info">
@@ -1198,7 +1202,7 @@ function renderLog() {
   };
   $('#log').innerHTML = `
     <div class="d-head"><div><span class="cat">내 기록</span><h2>${esc(name)}</h2></div>
-      <button class="btn small" data-close>닫기</button></div>
+</div>
     <div class="cal-nav"><button class="btn small" data-month="-1" aria-label="이전 달">‹</button>
       <b>${mi.y}년 ${mi.m}월</b>
       <button class="btn small" data-month="1" aria-label="다음 달">›</button></div>
@@ -1581,6 +1585,21 @@ $('#parties').addEventListener('click', e => {
   if (!b) return;
   state.party = b.dataset.party ? Number(b.dataset.party) : null;
   LS.set('party2', { n: state.party, date: todayKey() });
+  state.shuffle = 0; intro(); refilter(true);
+});
+$('#budgetSel').addEventListener('change', e => {
+  state.budget = e.target.value ? Number(e.target.value) : null;
+  LS.set('budget2', state.budget);
+  state.shuffle = 0; intro(); refilter(true);
+});
+$('#partySel').addEventListener('change', e => {
+  state.party = e.target.value ? Number(e.target.value) : null;
+  LS.set('party2', { n: state.party, date: todayKey() });
+  state.shuffle = 0; intro(); refilter(true);
+});
+$('#prefSel').addEventListener('change', e => {
+  state.pref = e.target.value;
+  LS.set('pref', state.pref);
   state.shuffle = 0; intro(); refilter(true);
 });
 $('#q').addEventListener('input', e => { state.q = e.target.value; refilter(); });
