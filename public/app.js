@@ -330,13 +330,13 @@ function setLoc(loc) {
 
 // ══════════ 추천: 날씨 × 요일 × 기분 ══════════
 const DAYS = [
-  { name: '일요일', theme: '주말엔 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
+  { name: '일요일', theme: '가볍고 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
   { name: '월요일', theme: '월요일엔 든든한 한식', w: { '든든한': 1.2, '한식': 1 } },
   { name: '화요일', theme: '화끈하게 매콤한 화요일', w: { '매콤한': 1.6 } },
   { name: '수요일', theme: '수요일은 면 요일', w: { '면': 1.8 } },
   { name: '목요일', theme: '목요일엔 고기로 충전', w: { '고기': 1.6, '든든한': 0.6 } },
   { name: '금요일', theme: '금요일엔 조금 특별하게', w: { '특별한 날': 1.8 } },
-  { name: '토요일', theme: '주말엔 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
+  { name: '토요일', theme: '가볍고 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
 ];
 
 const MOODS = [
@@ -468,13 +468,13 @@ const COPY_WEATHER = {
   nice: ['날씨가 아까운 점심', '걷기 좋은 날, 조금 멀리 가도 좋은', '이런 날 사무실에만 있긴 아깝다', '산책 겸 점심, 오늘이 그날', '하늘이 열일하는 날의 점심'],
 };
 const COPY_DAY = [
-  ['주말 출근엔 맛있는 거라도', '주말에 일하는 나, 잘 먹을 자격 있다'],
+  ['오늘은 맛있는 거라도 먹어야지', '잘 먹을 자격 있는 날'],
   ['월요병엔 든든한 한 끼가 약', '한 주의 시작은 밥심으로', '월요일을 버티게 하는 건 점심뿐', '아직 월요일이라니, 밥이라도 맛있게'],
   ['화요일은 화끈하게', '화요일, 슬슬 매운 게 당길 때', '아직 화요일? 화끈하게 넘기자'],
   ['일주일의 반, 후루룩 넘기기', '수요일은 면 먹는 날', '주말까지 절반, 면발로 버티기'],
   ['목요일, 고기로 충전할 타이밍', '금요일 같은 목요일을 위하여', '주말이 보이는 목요일엔 든든하게'],
   ['금요일이니까 조금 특별하게', '한 주 버틴 나에게 주는 점심', '불금의 시작은 점심부터', '이번 주도 수고한 우리에게'],
-  ['주말 출근엔 맛있는 거라도', '주말에 일하는 나, 잘 먹을 자격 있다'],
+  ['오늘은 맛있는 거라도 먹어야지', '잘 먹을 자격 있는 날'],
 ];
 const COPY_PARTY = {
   1: ['혼자여도 제대로 먹는 점심', '혼밥은 메뉴 선택이 자유라서 좋다', '눈치 볼 것 없는 혼밥 타임'],
@@ -490,7 +490,7 @@ const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}�
 const isWeekend = () => [0, 6].includes(new Date().getDay()) || HOLIDAYS.has(todayKey()); // 식권은 주말·공휴일에는 쓰지 않는다
 function voucherHtml() {
   const m = nowMin();
-  if (isWeekend()) return `<span class="vch off">${HOLIDAYS.has(todayKey()) ? '공휴일엔' : '주말엔'} 식권을 쓰지 않아요 <em>평일 11시~3시</em></span>`;
+  if (isWeekend()) return ''; // 주말·공휴일에는 식권 안내를 아예 보여 주지 않는다
   if (m < OPEN_MIN) return `<span class="vch">식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
   if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
   return '<span class="vch off">오늘 식권 시간 끝 <em>11시~3시</em></span>';
@@ -501,7 +501,6 @@ function timeSlot() {
   return m < OPEN_MIN ? 'before' : m < 690 ? 'early' : m <= 780 ? 'peak' : m < CLOSE_MIN - 30 ? 'late' : m < CLOSE_MIN ? 'last' : 'closed';
 }
 const COPY_TIME = {
-  weekend: ['식권 쉬는 날, 다음 점심 메뉴 미리 정하기', '오늘은 구경만, 다음 근무일 점심 찜해 두기'],
   before: ['식권은 11시부터, 메뉴는 지금 정해 두기', '11시 땡 하면 바로 출발', '오전 내내 점심 생각뿐'],
   last: ['식권 마감 3시, 서두르세요', '3시 전에 결제해야 합니다, 얼른'],
   closed: ['오늘 식권 시간은 끝, 내일 메뉴 미리 정하기', '내일 점심은 미리 골라 두는 사람이 승자'],
@@ -574,7 +573,7 @@ function heroCopy(dish, ctx) {
   if (ctx.party) add(COPY_PARTY[ctx.party.n]);
   if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
   const slot = timeSlot();
-  add(COPY_TIME[slot], slot === 'last' || slot === 'closed' || slot === 'before' || slot === 'weekend' ? 2 : 1);
+  add(COPY_TIME[slot], slot === 'last' || slot === 'closed' || slot === 'before' ? 2 : 1); // 주말·공휴일(weekend)에는 식권 시간 문구를 넣지 않는다
   if (pool.length < 4) add(COPY_PLAIN);
   // 1순위 식당의 사실: 가까움·리뷰·가격·신규·단골
   const r = (state.picks || [])[0];
@@ -1937,7 +1936,12 @@ document.addEventListener('pointerdown', e => {
 // 기분을 고르면 그 이모지가 튄다 / 방문 체크·평가 등록은 축하 / 주사위는 음식이 쏟아진다
 document.addEventListener('click', e => {
   const mood = e.target.closest('.mood');
-  if (mood) { burst(mood, [mood.querySelector('span').textContent], 7, e); buzz(8); }
+  if (mood) { // 기분은 요란하게: 그 기분 그림이 잔뜩 터지고, 반짝이가 한 번 더 터진다
+    const icon = mood.querySelector('span').textContent;
+    burst(mood, [icon], 18, e);
+    setTimeout(() => burst(mood, ['✨', '💥', '⭐', icon], 12, e), 110);
+    buzz([14, 30, 14, 30, 24]);
+  }
   const visit = e.target.closest('[data-act="visit"]');
   if (visit && !visit.classList.contains('on')) { burst(visit, ['🎉', '✨', '🍚', '👍', '😋'], 14, e); buzz([10, 40, 10]); }
   if (e.target.closest('#btnShuffle')) { burst(e.target.closest('#btnShuffle'), ['🎲', '🍜', '🍣', '🍔', '🥘', '🍛'], 9, e); buzz(12); }

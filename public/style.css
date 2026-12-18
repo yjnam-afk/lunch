@@ -953,3 +953,9 @@ button.cal-d:active { transform: scale(.94); }
 @media (max-width: 380px) { .tip-k { width: auto; } .tip-steps { gap: 4px; } .tip-steps i { padding: 3px 7px; } }
 /* 안내 글은 낱말 중간에서 줄이 바뀌지 않게 */
 .hint { word-break: keep-all; text-wrap: pretty; }
+#vch:empty { display: none; }
+/* 기분을 고르면 크게 튀어 오르며 흔들린다 */
+.mood.on { animation: moodpop .6s var(--ease); }
+.mood.on span { animation: moodspin .7s var(--ease); }
+@keyframes moodpop { 0% { transform: scale(.8); } 30% { transform: scale(1.22) rotate(-5deg); } 55% { transform: scale(.95) rotate(4deg); } 78% { transform: scale(1.07) rotate(-2deg); } 100% { transform: none; } }
+@keyframes moodspin { 0% { transform: scale(.5) rotate(-40deg); } 45% { transform: scale(1.7) rotate(20deg); } 100% { transform: none; } }
