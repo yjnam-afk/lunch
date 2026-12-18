@@ -1642,7 +1642,18 @@ if (!calm && matchMedia('(hover: hover)').matches) {
 }
 
 // 스크롤: 헤더에 그림자, 목록 카드는 보일 때 떠오른다
-addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 8), { passive: true });
+// 내려갈 때 상단 바를 감추고, 올라가면 다시 보인다
+let lastY = scrollY;
+addEventListener('scroll', () => {
+  const y = Math.max(0, scrollY), cl = document.body.classList;
+  cl.toggle('scrolled', y > 8);
+  if (y < 80) cl.remove('nav-hide');
+  else if (y > lastY + 6) cl.add('nav-hide');
+  else if (y < lastY - 6) cl.remove('nav-hide');
+  else return;
+  lastY = y;
+}, { passive: true });
+document.querySelector('.top').addEventListener('focusin', () => document.body.classList.remove('nav-hide'));
 if (!calm && 'IntersectionObserver' in window) {
   const io = new IntersectionObserver(entries => {
     for (const en of entries) if (en.isIntersecting) { en.target.classList.add('seen'); io.unobserve(en.target); }
