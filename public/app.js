@@ -190,7 +190,7 @@ const DISHES = [
 ];
 // 메뉴 이름이 '제육김밥', '불고기버거', '제육덮밥'처럼 음식 형태로 끝나면 그 형태(김밥·버거·덮밥)만 그 메뉴의 종류로 친다.
 // (속재료인 제육·불고기 때문에 김밥집이 '고기' 집으로 잡히지 않게)
-const DISH_FORM = /(김밥|버거|샌드위치|토스트|피자|파스타|샐러드|덮밥|볶음밥|비빔밥|라면|라멘|우동|국수|떡볶이|주먹밥|컵밥|도시락|파니니|베이글|타코|부리또|찌개|국밥|카레|커리|돈까스|돈가스|카츠)(\s*\(.*\))?\s*$/;
+const DISH_FORM = /(김밥|버거|샌드위치|토스트|피자|파스타|샐러드|덮밥|볶음밥|비빔밥|라면|라멘|우동|국수|떡볶이|주먹밥|컵밥|도시락|파니니|베이글|타코|부리또|찌개|국밥|카레|커리|돈까스|돈가스|카츠)(\s*\(.*\))?(\s*(세트|단품|콤보|라지|레귤러))*\s*$/; // '치킨버거 세트'도 버거다
 function dishHit(d, name) {
   if (!d.re.test(name)) return false;
   // '돈까스 정식', '함박스테이크 정식'은 백반이 아니라 그 음식이다
@@ -259,7 +259,9 @@ function decorate(r) {
     const top = Math.max(0, ...share.values());
     r._primary = new Set(r._dishes.filter(d => inName.includes(d.key)
       || (!mainsForShare.length && d.re.test(r.category))
-      || (share.get(d.key) >= 0.2 && share.get(d.key) >= top * 0.6 && (!inName.length || share.get(d.key) >= 0.4)
+      || (share.get(d.key) >= 0.2 && share.get(d.key) >= top * 0.6
+        // 가게 이름이 음식을 말하는 집(○○버거)은 그 음식이 주력이다: 다른 음식은 메뉴에서 이름의 음식만큼은 차지해야 주력으로 친다
+        && (!inName.length || (share.get(d.key) >= 0.4 && share.get(d.key) >= Math.max(...inName.map(k => share.get(k)))))
         // 고기·치킨은 여러 요리의 재료 이름으로도 흔하다: 메뉴의 40% 이상일 때만, 고기는 중식·일식·양식 집이 아닐 때만
         && (!['고기', '치킨'].includes(d.key) || (share.get(d.key) >= 0.4 && !(d.key === '고기' && /중식|일식|양식|아시안/.test(r.category)))))).map(d => d.key));
   }
@@ -877,7 +879,7 @@ const CAT_ICONS = [
   [/프랜차이즈|패스트|버거|치킨|샌드위치/, '🍔'], [/샐러드|포케/, '🥗'], [/카페|디저트|베이커리|빵/, '☕'], [/편의점|마트/, '🏪'], [/뷔페|구내/, '🍱'],
 ];
 const catIcon = cat => (CAT_ICONS.find(([re]) => re.test(cat)) || [, '🍽️'])[1];
-const iconOf = r => (r._best ? r._best.icon : r._dishes[0] ? r._dishes[0].icon : catIcon(r.category));
+const iconOf = r => (r._best ? r._best.icon : r._dishes[0] ? r._dishes[0].icon : /스타벅스|커피|카페|투썸|이디야|폴바셋|할리스|빽다방|메가MGC|컴포즈/i.test(r.name) ? '☕' : catIcon(r.category));
 
 let introTimer;
 function intro() {
@@ -1268,7 +1270,7 @@ function visitorsHtml() {
   const by = new Map();
   for (const v of list) { if (!by.has(v.nickname)) by.set(v.nickname, []); by.get(v.nickname).push(v.visited_on); }
   const people = [...by].sort((a, b) => (b[0] === me) - (a[0] === me) || (a[1][0] < b[1][0] ? 1 : a[1][0] > b[1][0] ? -1 : b[1].length - a[1].length));
-  const SHOW = 8, DAYS = 4; // 날짜는 휴대폰에서도 한 줄에 들어가는 만큼만
+  const SHOW = 5, DAYS = 4; // 날짜는 휴대폰에서도 한 줄에 들어가는 만큼만
   const row = ([name, days], i) => `<li class="${name === me ? 'me' : ''}"${i >= SHOW ? ' hidden' : ''}>
       <div class="went-top"><b>${esc(name)}</b>${name === me ? '<em>나</em>' : ''}<span class="went-n">${days.length}번</span><span class="went-last">마지막 ${agoText(days[0])}</span></div>
       <div class="went-days">${days.slice(0, DAYS).map(d => `<i>${day(d)}</i>`).join('')}</div></li>`;
