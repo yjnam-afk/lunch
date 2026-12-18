@@ -100,7 +100,8 @@ const state = {
   editExtraTags: [],
   importItems: null,
   visits: [],                          // 내 방문 기록 [{ restaurant_id, visited_on, amount }]
-  dayoffs: [],                         // 내 연차 날짜 ['2026-12-24', …]
+  dayoffs: {},                         // 식대를 못 쓰는 날 { '2026-12-24': '연차' | '외근' | '출장' }
+  budgets: {},                         // 내가 직접 정한 달별 식대 { '2026-12': 200000 }
   logMonth: '',                        // 내 기록에서 보고 있는 달 'YYYY-MM'
   pref: params.get('pref') || LS.get('pref', 'mix'),         // 추천 방식: mix 골고루 | regular 단골 위주 | new 색다른 곳
   fVisit: '',
@@ -132,11 +133,13 @@ function myName(ask) {
 async function loadVisits() {
   const name = myName(false);
   try {
-    [state.visits, state.dayoffs] = name ? await Promise.all([
+    [state.visits, state.dayoffs, state.budgets] = name ? await Promise.all([
       api('GET', '/api/visits?nickname=' + encodeURIComponent(name)),
       api('GET', '/api/dayoffs?nickname=' + encodeURIComponent(name)),
-    ]) : [[], []];
-  } catch (e) { state.visits = []; state.dayoffs = []; toast(e.message); }
+      api('GET', '/api/budgets?nickname=' + encodeURIComponent(name)),
+    ]) : [[], {}, {}];
+    if (Array.isArray(state.dayoffs)) state.dayoffs = Object.fromEntries(state.dayoffs.map(d => [d, '연차']));
+  } catch (e) { state.visits = []; state.dayoffs = {}; state.budgets = {}; toast(e.message); }
   indexVisits();
   render();
   if ($('#dlgDetail').open && state.detailId) renderDetail(state.reviews);
@@ -1131,26 +1134,30 @@ async function toggleVisit(id, date, amount) {
 }
 
 // ══════════ 내 기록 ══════════
-// 식대: 근무일 하루 1만원. 주말·공휴일·연차는 빠진다.
+// 식대: 근무일 하루 1만원. 주말·공휴일, 그리고 연차·외근·출장인 날은 빠진다.
+const OFF_KINDS = ['연차', '외근', '출장'];
 const DAILY = 10000;
 const HOLIDAYS = new Set(('2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-05 2027-05-13 2027-08-16 ' +
   '2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27').split(' '));
 const pad2 = n => String(n).padStart(2, '0');
 function monthInfo(ym) {
   const [y, m] = ym.split('-').map(Number);
-  const off = new Set(state.dayoffs), spent = new Map(), today = todayKey();
+  const off = state.dayoffs, spent = new Map(), today = todayKey();
   for (const v of state.visits) if (v.visited_on.startsWith(ym)) spent.set(v.visited_on, (spent.get(v.visited_on) || 0) + (v.amount || 0));
   const cells = [];
   let work = 0, leave = 0, left = 0, used = 0;
   for (let d = 1, n = new Date(y, m, 0).getDate(); d <= n; d++) {
     const key = ym + '-' + pad2(d), dow = new Date(y, m - 1, d).getDay();
-    const kind = dow === 0 || dow === 6 ? 'we' : HOLIDAYS.has(key) ? 'hol' : off.has(key) ? 'off' : 'work';
+    const kind = dow === 0 || dow === 6 ? 'we' : HOLIDAYS.has(key) ? 'hol' : off[key] ? 'off' : 'work';
     if (kind === 'work') { work++; if (key >= today && !spent.has(key)) left++; }
     if (kind === 'off') leave++;
     used += spent.get(key) || 0;
-    cells.push({ d, key, dow, kind, amt: spent.get(key), has: spent.has(key), today: key === today });
+    cells.push({ d, key, dow, kind, off: off[key], amt: spent.get(key), has: spent.has(key), today: key === today });
   }
-  return { y, m, cells, work, leave, left, used, budget: work * DAILY, remain: work * DAILY - used };
+  // 식대: 직접 정한 금액이 있으면 그 금액에서 연차만큼 빼고, 없으면 근무일 × 1만원
+  const set = state.budgets[ym], base = set != null ? set : (work + leave) * DAILY;
+  const budget = Math.max(0, base - leave * DAILY);
+  return { y, m, cells, work, leave, left, used, set, base, budget, remain: budget - used };
 }
 function shiftMonth(ym, by) {
   const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + by, 1);
@@ -1164,10 +1171,11 @@ function renderLog() {
   const list = state.visits.filter(v => v.visited_on.startsWith(ym));
   const week = ['일', '월', '화', '수', '목', '금', '토'];
   const cell = c => {
-    const txt = c.kind === 'off' ? '연차' : c.kind === 'hol' ? '공휴일' : c.has ? (c.amt ? c.amt.toLocaleString('ko-KR') : '방문') : '';
-    const cls = 'cal-d ' + c.kind + (c.has ? ' paid' : '') + (c.today ? ' today' : '');
+    const txt = c.kind === 'off' ? c.off : c.kind === 'hol' ? '공휴일' : c.has ? (c.amt ? c.amt.toLocaleString('ko-KR') : '방문') : '';
+    const next = OFF_KINDS[OFF_KINDS.indexOf(c.off) + 1];
+    const cls = 'cal-d ' + c.kind + (c.kind === 'off' ? ' k' + OFF_KINDS.indexOf(c.off) : '') + (c.has ? ' paid' : '') + (c.today ? ' today' : '');
     return c.kind === 'work' || c.kind === 'off'
-      ? `<button type="button" class="${cls}" data-off="${c.key}" title="${c.kind === 'off' ? '연차 취소' : '연차로 표시'}"><i>${c.d}</i><em>${txt}</em></button>`
+      ? `<button type="button" class="${cls}" data-off="${c.key}" title="${next ? next + '(으)로 표시' : '표시 지우기'}"><i>${c.d}</i><em>${txt}</em></button>`
       : `<span class="${cls}"><i>${c.d}</i><em>${txt}</em></span>`;
   };
   $('#log').innerHTML = `
@@ -1177,13 +1185,13 @@ function renderLog() {
       <b>${mi.y}년 ${mi.m}월</b>
       <button class="btn small" data-month="1" aria-label="다음 달">›</button></div>
     <div class="log-stats">
-      <div><b>${mi.budget.toLocaleString('ko-KR')}</b>이번 달 식대</div>
+      <button type="button" data-act="budget" title="식대 금액 바꾸기"><b>${mi.budget.toLocaleString('ko-KR')}</b>이번 달 식대 ✎</button>
       <div><b>${mi.used.toLocaleString('ko-KR')}</b>쓴 금액</div>
       <div class="${mi.remain < 0 ? 'over' : 'left'}"><b>${mi.remain.toLocaleString('ko-KR')}</b>남은 금액</div>
     </div>
-    <p class="hint">근무일 ${mi.work + mi.leave}일${mi.leave ? ` − 연차 ${mi.leave}일 = ${mi.work}일` : ''} × ${won(DAILY)}${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
+    <p class="hint">${mi.set != null ? `직접 정한 식대 ${won(mi.base)}${mi.leave ? ` − 연차·외근·출장 ${mi.leave}일 × ${won(DAILY)}` : ''}` : `자동 계산: 근무일 ${mi.work + mi.leave}일${mi.leave ? ` − 연차·외근·출장 ${mi.leave}일 = ${mi.work}일` : ''} × ${won(DAILY)} (식대 칸을 눌러 직접 정할 수 있음)`}${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
     <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
-    <p class="hint">평일 날짜를 누르면 <b>연차</b>로 표시되고 그날 식대가 빠집니다. 다시 누르면 취소됩니다.</p>
+    <p class="hint">평일 날짜를 누를 때마다 <b>연차 → 외근 → 출장 → 지움</b> 순서로 바뀝니다. 표시한 날은 식대가 빠집니다.</p>
     ${list.length ? `<ul class="log-list">${list.map(v => {
       const r = byId(v.restaurant_id);
       return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
@@ -1595,12 +1603,21 @@ $('#log').addEventListener('click', async e => {
     }
     const mv = e.target.closest('[data-month]');
     if (mv) { state.logMonth = shiftMonth(state.logMonth, Number(mv.dataset.month)); return renderLog(); }
+    if (e.target.closest('[data-act="budget"]')) {
+      const ym = state.logMonth, cur = state.budgets[ym];
+      const val = prompt(`${Number(ym.slice(5))}월 식대를 입력해 주세요(원). 연차·외근·출장을 빼기 전 금액입니다.\n비워 두면 자동 계산(근무일 × ${won(DAILY)})으로 돌아갑니다.`, cur != null ? cur : monthInfo(ym).base);
+      if (val == null) return;
+      const amount = /\d/.test(val) ? Number(val.replace(/[^\d]/g, '')) : null;
+      await api('POST', '/api/budgets', { nickname: myName(false), month: ym, amount });
+      if (amount == null) delete state.budgets[ym]; else state.budgets[ym] = amount;
+      return renderLog();
+    }
     const off = e.target.closest('[data-off]');
     if (off) {
-      const date = off.dataset.off, had = state.dayoffs.includes(date);
-      await api(had ? 'DELETE' : 'POST', '/api/dayoffs', { nickname: myName(false), date });
-      state.dayoffs = had ? state.dayoffs.filter(d => d !== date) : [...state.dayoffs, date];
-      toast(had ? `${shortDate(date)} 연차를 취소했습니다.` : `${shortDate(date)} 연차로 표시했습니다.`);
+      const date = off.dataset.off, kind = OFF_KINDS[OFF_KINDS.indexOf(state.dayoffs[date]) + 1];
+      await api(kind ? 'POST' : 'DELETE', '/api/dayoffs', { nickname: myName(false), date, kind });
+      if (kind) state.dayoffs[date] = kind; else delete state.dayoffs[date];
+      toast(kind ? `${shortDate(date)} ${kind}(으)로 표시했습니다.` : `${shortDate(date)} 표시를 지웠습니다.`);
       return renderLog();
     }
     const amt = e.target.closest('[data-amt]');
