@@ -370,11 +370,26 @@ function jitter(id) {
   return (h >>> 0) / 4294967296;
 }
 
+// 네이버 리뷰 점수(5점 만점): 리뷰가 얼마나 많은지(60%) + 별점(40%, 별점을 공개하지 않는 곳은 중간값)
+const nvCount = r => (r.nv_visitors || 0) + (r.nv_blogs || 0);
+function naverPoint(r) {
+  if (!r.nv_link) return null;
+  const pop = Math.min(1, Math.log10(1 + nvCount(r)) / 3.5);
+  const q = r.nv_score ? Math.max(0, Math.min(1, (r.nv_score - 4) / 0.9)) : 0.5;
+  return 2.5 + 2.5 * (0.6 * pop + 0.4 * q);
+}
+const compact = n => (n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, '') + '만' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + '천' : String(n));
+
 function scoreOf(r, ctx) {
-  // 1) 평점: 우리 평가를 우선하고, 없으면 카카오맵 평점을 약하게 참고한다
+  // 1) 평점: 네이버 리뷰 점수가 기준. 우리 평가가 쌓이면 함께 반영하고, 네이버 정보가 없으면 카카오맵 평점을 약하게 참고한다
   const n = r.review_count, avg = r.rating_avg ?? 0;
-  const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
-  let s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw);
+  const nv = naverPoint(r);
+  let s;
+  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 2.2;
+  else {
+    const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
+    s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw) - 0.4;
+  }
 
   // 2) 오늘 상황과 이 집 메뉴가 얼마나 맞는지
   let best = null, why = [];
@@ -450,7 +465,8 @@ function scoreOf(r, ctx) {
   const budgetWhy = reasons.filter(x => x.startsWith('예산'));
   const labels = [...new Set([...prio.slice(-1), ...whyLabels.slice(0, 1), ...budgetWhy, ...whyLabels.slice(1), ...reasons])];
   if (n && avg >= 4) labels.push(`우리 평점 ${avg.toFixed(1)}`);
-  else if (r.ext_score >= 4 && r.ext_reviews >= 5) labels.push(`카카오맵 ${r.ext_score.toFixed(1)}`);
+  else if (nv != null && nv >= 4) labels.push(r.nv_score ? `네이버 ★${r.nv_score.toFixed(2)}` : `네이버 리뷰 ${compact(nvCount(r))}`);
+  else if (nv == null && r.ext_score >= 4 && r.ext_reviews >= 5) labels.push(`카카오맵 ${r.ext_score.toFixed(1)}`);
 
   // 이 집에서 오늘 먹을 메뉴 한 가지
   // 예산이 있으면 그 안에서 가장 든든한(비싼) 식사 메뉴를, 없으면 메뉴판 순서대로
@@ -503,10 +519,11 @@ function ratingHtml(r) {
     const full = Math.round(r.rating_avg);
     return `<span class="stars">${'★'.repeat(full)}${'☆'.repeat(5 - full)}</span> ${r.rating_avg.toFixed(1)} <span class="none">(${r.review_count})</span>`;
   }
+  if (r.nv_link && (r.nv_score || nvCount(r))) return `${r.nv_score ? `<span class="stars">★</span> ${r.nv_score.toFixed(2)} ` : ''}<span class="none">네이버 리뷰 ${compact(nvCount(r))}</span>`;
   if (r.ext_score) return `<span class="stars">★</span> ${r.ext_score.toFixed(1)} <span class="none">카카오맵 ${r.ext_reviews}</span>`;
   return '<span class="none">아직 평가 없음</span>';
 }
-const ratingShort = r => (r.review_count ? `★ ${r.rating_avg.toFixed(1)}` : r.ext_score ? `★ ${r.ext_score.toFixed(1)}` : '');
+const ratingShort = r => (r.review_count ? `★ ${r.rating_avg.toFixed(1)}` : r.nv_score ? `★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `리뷰 ${compact(nvCount(r))}` : r.ext_score ? `★ ${r.ext_score.toFixed(1)}` : '');
 
 function photoHtml(r, spec) {
   const ph = `<span class="ph">${iconOf(r)}</span>`;
@@ -558,17 +575,18 @@ function visibleList() {
     for (const t of state.tags) if (!r._tags.has(t)) return false;
     if (state.maxPrice != null && !(r.price != null && r.price <= state.maxPrice)) return false;
     if (state.maxWalk != null && !(r._walk != null && r._walk <= state.maxWalk)) return false;
-    if (state.minRating != null && !((r.review_count ? r.rating_avg : r.ext_score || 0) >= state.minRating)) return false;
+    if (state.minRating != null && !((r.review_count ? r.rating_avg : r.nv_score || r.ext_score || 0) >= state.minRating)) return false;
     if (state.fVisit === 'new' && visitInfo.has(r.id)) return false;
     if (state.fVisit === 'been' && !visitInfo.has(r.id)) return false;
     return true;
   });
   const last = v => (v == null ? Infinity : v);
-  const rate = r => (r.review_count ? r.rating_avg : r.ext_score || 0);
+  const rate = r => (r.review_count ? r.rating_avg : r.nv_score || r.ext_score || 0);
   const sorters = {
     rec: (a, b) => b._score - a._score,
     rating: (a, b) => rate(b) - rate(a) || b.review_count - a.review_count,
     reviews: (a, b) => b.review_count - a.review_count || rate(b) - rate(a),
+    naver: (a, b) => (naverPoint(b) || 0) - (naverPoint(a) || 0) || nvCount(b) - nvCount(a),
     walk: (a, b) => last(a._walk) - last(b._walk),
     price: (a, b) => last(a.price) - last(b.price),
     name: (a, b) => a._name.localeCompare(b._name, 'ko'),
@@ -748,13 +766,14 @@ function renderDetail(reviews) {
       ${row('주소', esc(r.address))}
       ${row('전화', r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '')}
       ${row('메모', esc(r.memo))}
-      <dt>지도</dt><dd>${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a> · ` : ''}<a href="${esc(naverUrl)}" target="_blank" rel="noopener">네이버 지도</a></dd>
+      <dt>지도</dt><dd>${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a> · ` : ''}<a href="${esc(r.nv_link || naverUrl)}" target="_blank" rel="noopener">네이버 지도</a></dd>
+      ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} · ` : ''}방문자 리뷰 ${(r.nv_visitors || 0).toLocaleString()} · 블로그 ${(r.nv_blogs || 0).toLocaleString()}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
       <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(0, 14).map(m =>
         `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${tagsHtml(r)}
-    ${r.link ? '<p class="hint">사진·메뉴·카카오맵 평점 출처: 카카오맵</p>' : ''}
+    ${r.link ? `<p class="hint">사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}</p>` : ''}
     <div class="dlg-actions">
       <button class="btn small danger" data-act="delete">삭제</button>
       <button class="btn small" data-act="edit">정보 수정</button>
@@ -989,7 +1008,7 @@ const ALIASES = {
   image: ['image', 'img', 'photo', 'thumbnail', '사진', '이미지'],
   link: ['link', 'url', 'homepage', '링크'],
 };
-const PASS_THROUGH = ['photos', 'menu_json', 'ext_score', 'ext_reviews']; // 우리 스크립트가 만든 파일을 붙여넣을 때 그대로 통과
+const PASS_THROUGH = ['photos', 'menu_json', 'ext_score', 'ext_reviews', 'nv_link', 'nv_score', 'nv_visitors', 'nv_blogs', 'nv_tip']; // 우리 스크립트가 만든 파일을 붙여넣을 때 그대로 통과
 const normKey = k => String(k).toLowerCase().replace(/[\s_\-()（）.]/g, '');
 const KEY_TO_FIELD = new Map(Object.entries(ALIASES).flatMap(([field, keys]) => keys.map(k => [normKey(k), field])));
 

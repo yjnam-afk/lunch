@@ -1,0 +1,156 @@
+'use strict';
+// 네이버 플레이스에서 방문자 리뷰 수·블로그 리뷰 수·별점(있는 곳만)을 찾아 사이트에 채워 넣습니다.
+//
+//   node scripts/enrich-naver.js           아직 네이버 정보가 없는 곳만
+//   node scripts/enrich-naver.js --all     전부 다시
+//   node scripts/enrich-naver.js --retry   지난번에 못 찾은 곳 다시
+//   node scripts/enrich-naver.js --limit 10
+//
+// 공식 공개 API가 아니라 네이버 지도 웹페이지가 쓰는 검색 화면을 읽습니다. 천천히(요청 간 1.2초) 조회합니다.
+// 가까운 위치(와 비슷한 이름)의 장소만 같은 가게로 인정합니다.
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const SITE = (process.env.LUNCH_URL || 'http://localhost:3000').replace(/\/$/, '');
+const CACHE_FILE = path.join(__dirname, '..', 'data', 'naver-cache.json');
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const DELAY_MS = 1200;
+const argv = process.argv.slice(2);
+const ALL = argv.includes('--all');
+const RETRY = argv.includes('--retry');
+const LIMIT = argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : Infinity;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const siteHeaders = () => {
+  const h = { 'Content-Type': 'application/json' };
+  if (process.env.LUNCH_PASSCODE) h['X-Passcode'] = encodeURIComponent(process.env.LUNCH_PASSCODE);
+  return h;
+};
+
+const cleanName = name => name.replace(/\[[^\]]*\]/g, ' ').replace(/[()（）ㅣ|]/g, ' ').replace(/\s+/g, ' ').trim();
+const coreName = name => cleanName(name.replace(/\([^)]*\)|（[^）]*）/g, ' '))
+  .replace(/\s+\S*(지점|본점|직영점|\d호점|점)$/, '').replace(/\s+(삼성역|삼성|코엑스|강남|대치|봉은사역)$/, '').trim();
+const norm = s => s.toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
+function similarity(a, b) {
+  a = norm(a); b = norm(b);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.includes(b) || b.includes(a)) return 0.9;
+  const grams = s => { const g = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); g.set(k, (g.get(k) || 0) + 1); } return g; };
+  const ga = grams(a), gb = grams(b);
+  let hit = 0;
+  for (const [k, n] of ga) hit += Math.min(n, gb.get(k) || 0);
+  return (2 * hit) / (Math.max(1, a.length - 1) + Math.max(1, b.length - 1));
+}
+function meters(lat1, lng1, lat2, lng2) {
+  const rad = d => d * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 6371000 * 2 * Math.asin(Math.sqrt(a));
+}
+
+async function naverSearch(query, r) {
+  const res = await fetch(`https://pcmap.place.naver.com/place/list?query=${encodeURIComponent(query)}&x=${r.lng}&y=${r.lat}`, {
+    headers: { 'User-Agent': UA, Referer: 'https://map.naver.com/', 'Accept-Language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`검색 HTTP ${res.status}`);
+  const text = await res.text();
+  const m = text.match(/window\.__APOLLO_STATE__\s*=\s*(\{.*?\});\s*\n/s);
+  if (!m) throw new Error('검색 결과를 읽지 못했습니다');
+  const state = JSON.parse(m[1]);
+  return Object.values(state).filter(e => e && e.id && e.name && e.x && e.visitorReviewCount !== undefined);
+}
+
+const CHAIN = /^(CU|GS25|세븐일레븐|이마트24|스타벅스|투썸|파리바게뜨|뚜레쥬르|메가|컴포즈|빽다방|바나프레소|매머드|이디야|할리스|파스쿠찌|맥도날드|롯데리아|써브웨이|본죽)/i;
+function pickMatch(r, places) {
+  let best = null;
+  const chain = CHAIN.test(cleanName(r.name));
+  for (const p of places) {
+    const lat = Number(p.y), lon = Number(p.x);
+    if (!lat || !lon) continue;
+    const dist = meters(r.lat, r.lng, lat, lon);
+    const core = similarity(coreName(r.name), coreName(p.name));
+    const full = similarity(cleanName(r.name), p.name);
+    const sim = Math.max(full, core);
+    const ok = chain ? (dist <= 60 && full >= 0.6) || (dist <= 200 && full >= 0.9)
+      : (dist <= 150 && sim >= 0.4) || (dist <= 250 && core >= 0.85) || (dist <= 400 && sim >= 0.7);
+    if (!ok) continue;
+    const score = sim - dist / 1000;
+    if (!best || score > best.score) best = { p, dist: Math.round(dist), sim: +sim.toFixed(2), score };
+  }
+  return best;
+}
+
+const count = v => { const n = Number(String(v ?? '').replace(/[^0-9]/g, '')); return Number.isFinite(n) ? n : 0; };
+async function findPlace(r) {
+  const name = cleanName(r.name), core = coreName(r.name);
+  const road = (r.address.match(/([가-힣0-9]+(?:로|길))\s*\d/) || [])[1];
+  const dong = (r.address.match(/([가-힣0-9]+동)\b/) || [])[1];
+  const parts = r.name.replace(/\[[^\]]*\]/g, ' ').split(/[ㅣ|]/).map(coreName).filter(p => p.length >= 2);
+  const queries = [...new Set([name, road && `${core} ${road}`, dong && `${core} ${dong}`, core,
+    ...(parts.length > 1 ? parts.map(p => (road ? `${p} ${road}` : p)) : [])].filter(q => q && q.length >= 2))];
+  for (const q of queries) {
+    const match = pickMatch(r, await naverSearch(q, r));
+    await sleep(DELAY_MS);
+    if (match) {
+      const p = match.p, score = Number(p.visitorReviewScore);
+      return {
+        id: String(p.id), name: p.name, dist: match.dist, sim: match.sim,
+        update: {
+          name: r.name,
+          nv_link: `https://map.naver.com/p/entry/place/${p.id}`,
+          nv_score: score > 0 && score <= 5 ? score : null,
+          nv_visitors: count(p.visitorReviewCount),
+          nv_blogs: count(p.blogCafeReviewCount),
+          nv_tip: typeof p.microReview === 'string' ? p.microReview : Array.isArray(p.microReview) ? String(p.microReview[0] || '') : '',
+        },
+      };
+    }
+  }
+  return null;
+}
+
+async function main() {
+  const all = await (await fetch(`${SITE}/api/restaurants`, { headers: siteHeaders() })).json();
+  if (!Array.isArray(all)) throw new Error(`사이트(${SITE})에서 음식점 목록을 읽지 못했습니다.`);
+  const targets = all.filter(r => r.lat && r.lng && (ALL || !r.nv_link)).slice(0, LIMIT);
+  console.log(`대상 ${targets.length}곳 (전체 ${all.length}곳)`);
+
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { /* 처음 실행 */ }
+  const save = () => fs.writeFileSync(CACHE_FILE, JSON.stringify(cache));
+
+  const stat = { matched: 0, scored: 0, none: 0, failed: 0 };
+  let pending = [], streak = 0;
+  const flush = async () => {
+    if (!pending.length) return;
+    const res = await fetch(`${SITE}/api/import`, { method: 'POST', headers: siteHeaders(), body: JSON.stringify({ items: pending }) });
+    if (!res.ok) throw new Error(`사이트 저장 실패 HTTP ${res.status}`);
+    pending = [];
+  };
+
+  for (let i = 0; i < targets.length; i++) {
+    const r = targets[i];
+    try {
+      let entry = !ALL && cache[r.name];
+      if (RETRY && entry && !entry.id) entry = null;
+      if (!entry) { entry = (await findPlace(r)) || { id: null }; cache[r.name] = entry; }
+      streak = 0;
+      if (entry.id) { stat.matched++; if (entry.update.nv_score) stat.scored++; pending.push(entry.update); }
+      else stat.none++;
+    } catch (e) {
+      stat.failed++;
+      if (++streak >= 6) { console.log(`\n연속 ${streak}회 실패(${e.message}) — 차단됐을 수 있어 중단합니다. 나중에 다시 실행하면 이어서 합니다.`); break; }
+      await sleep(5000);
+    }
+    if ((i + 1) % 20 === 0 || i === targets.length - 1) {
+      await flush(); save();
+      console.log(`${i + 1}/${targets.length}  찾음 ${stat.matched} (별점 있음 ${stat.scored})  못 찾음 ${stat.none}  오류 ${stat.failed}`);
+    }
+  }
+  await flush(); save();
+  const missed = targets.filter(r => cache[r.name] && !cache[r.name].id).map(r => r.name);
+  if (missed.length) console.log(`\n네이버에서 못 찾은 곳 ${missed.length}곳:\n  ` + missed.join('\n  '));
+}
+
+main().catch(e => { console.error('오류: ' + e.message); process.exitCode = 1; });
