@@ -922,3 +922,15 @@ button.cal-d:active { transform: scale(.94); }
   .vb-row { grid-template-columns: 1fr 1fr; }
   .vb-row .btn { grid-column: 1 / -1; min-height: 46px; }
 }
+
+/* 식권대장에서 불러오기 */
+.sk-form { display: flex; flex-direction: column; gap: 12px; }
+.sk-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
+.sk-msg:empty { display: none; }
+.sk-msg { color: var(--danger); font-weight: 650; }
+.log-head .btn { margin-top: 10px; }
+.wallet-sk { font-size: 13px; margin-top: 10px; opacity: .92; }
+.wallet-sk b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.wallet-sk span { opacity: .6; margin-left: 4px; font-size: 12px; }
+.log-list .sk-store { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coach-alt { display: block; margin-top: 10px; font-size: 13px; }

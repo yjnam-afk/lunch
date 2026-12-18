@@ -153,7 +153,7 @@ async function login(id, pw) {
       session.guid = (last.data.account && last.data.account.guid) || '';
       return;
     }
-    if (last.status === 401 || last.status === 400) break; // 아이디/비밀번호 문제면 다시 시도해도 같다
+    if (last.data.status !== 4001) break; // 4001(암호 해독 실패)일 때만 다른 방식으로 다시 시도한다. 아이디/비밀번호 문제면 같다
   }
   const msg = last.data.error_description || last.data.message || `HTTP ${last.status}`;
   throw new Error(`로그인 실패: ${msg}`);

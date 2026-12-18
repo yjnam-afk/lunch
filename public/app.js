@@ -487,17 +487,21 @@ const COPY_BUDGET = ['{b} 안에서 고르는 최선', '예산 {b}, 그 안에�
 const OPEN_MIN = 11 * 60, CLOSE_MIN = 15 * 60;
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
+const isWeekend = () => [0, 6].includes(new Date().getDay()); // 식권은 평일에만 쓴다
 function voucherHtml() {
   const m = nowMin();
+  if (isWeekend()) return '<span class="vch off">주말엔 식권을 쓰지 않아요 <em>평일 11시~3시</em></span>';
   if (m < OPEN_MIN) return `<span class="vch">식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
   if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
   return '<span class="vch off">오늘 식권 시간 끝 <em>11시~3시</em></span>';
 }
 function timeSlot() {
   const m = nowMin();
+  if (isWeekend()) return 'weekend';
   return m < OPEN_MIN ? 'before' : m < 690 ? 'early' : m <= 780 ? 'peak' : m < CLOSE_MIN - 30 ? 'late' : m < CLOSE_MIN ? 'last' : 'closed';
 }
 const COPY_TIME = {
+  weekend: ['식권은 평일에만, 월요일 메뉴 미리 정하기', '주말엔 구경만, 다음 주 점심 찜해 두기'],
   before: ['식권은 11시부터, 메뉴는 지금 정해 두기', '11시 땡 하면 바로 출발', '오전 내내 점심 생각뿐'],
   last: ['식권 마감 3시, 서두르세요', '3시 전에 결제해야 합니다, 얼른'],
   closed: ['오늘 식권 시간은 끝, 내일 메뉴 미리 정하기', '내일 점심은 미리 골라 두는 사람이 승자'],
@@ -570,7 +574,7 @@ function heroCopy(dish, ctx) {
   if (ctx.party) add(COPY_PARTY[ctx.party.n]);
   if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
   const slot = timeSlot();
-  add(COPY_TIME[slot], slot === 'last' || slot === 'closed' || slot === 'before' ? 2 : 1);
+  add(COPY_TIME[slot], slot === 'last' || slot === 'closed' || slot === 'before' || slot === 'weekend' ? 2 : 1);
   if (pool.length < 4) add(COPY_PLAIN);
   // 1순위 식당의 사실: 가까움·리뷰·가격·신규·단골
   const r = (state.picks || [])[0];
@@ -1259,7 +1263,8 @@ function renderLog() {
   const dayName = d => week[new Date(d + 'T00:00:00').getDay()];
   $('#log').innerHTML = `
     <div class="log-head"><span class="cat">내 기록</span>
-      <h2>${esc(name)}<button type="button" class="link" data-act="rename">닉네임 바꾸기</button></h2></div>
+      <h2>${esc(name)}<button type="button" class="link" data-act="rename">닉네임 바꾸기</button></h2>
+      <button type="button" class="btn small" data-act="sikdae">식권대장에서 불러오기</button></div>
     <section class="wallet">
       <div class="cal-nav"><button type="button" data-month="-1" aria-label="이전 달">‹</button>
         <b>${mi.y}년 ${mi.m}월</b>
@@ -1268,6 +1273,7 @@ function renderLog() {
       <p class="wallet-n${mi.remain < 0 ? ' over' : ''}"><b>${Math.abs(mi.remain).toLocaleString('ko-KR')}</b>원</p>
       <p class="wallet-s">${mi.left && mi.remain > 0 ? `남은 근무일 ${mi.left}일 · 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : '&nbsp;'}</p>
       <div class="bar" aria-hidden="true"><i style="width:${pct(mi.used)}%"></i><u style="width:${pct(mi.hold)}%"></u></div>
+      ${sikdaeNote()}
       <dl class="ledger">
         <div><dt>받은 식대</dt>
           <dd><button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button></dd>
@@ -1293,8 +1299,54 @@ function renderLog() {
           <button type="button" class="del" data-unvisit="${v.restaurant_id}|${v.visited_on}" aria-label="기록 지우기" title="기록 지우기">✕</button></li>`;
       }).join('')}</ul>` : '<p class="hint">이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
     </section>
+    ${(() => {
+      const sk = LS.get('sikdae', null), miss = sk && sk.nickname === name ? (sk.unmatched || []).filter(u => u.date.startsWith(ym)) : [];
+      return miss.length ? `<section class="log-sec"><div class="log-sec-head"><h3>사이트에 없는 식당 <span class="count">${miss.length}</span></h3></div>
+        <ul class="log-list">${miss.map(u => `<li><span class="when">${shortDate(u.date)} ${dayName(u.date)}</span><span class="sk-store">${esc(u.store)}</span><span class="amt">${won(u.price)}</span></li>`).join('')}</ul>
+        <p class="hint">식권대장에서 쓴 내역이지만 이 사이트 목록에 없는 식당이라 위 금액 계산에는 들어가지 않습니다.</p></section>` : '';
+    })()}
     <p class="hint log-foot">닉네임이 같으면 다른 기기에서도 이어집니다 · 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
 }
+// ── 식권대장에서 불러오기 ──
+// 마지막으로 불러온 결과(잔액·사이트에 없는 식당 내역)는 이 기기에만 적어 둔다. 비밀번호는 어디에도 남기지 않는다.
+function sikdaeNote() {
+  const sk = LS.get('sikdae', null);
+  if (!sk || sk.nickname !== myName(false) || sk.balance == null) return '';
+  const t = new Date(sk.at);
+  return `<p class="wallet-sk">식권대장 실제 잔액 <b>${won(sk.balance)}</b> <span>${t.getMonth() + 1}/${t.getDate()} ${pad2(t.getHours())}:${pad2(t.getMinutes())} 기준</span></p>`;
+}
+function openSikdae() {
+  $('#skMsg').textContent = '';
+  $('#formSikdae').elements.pw.value = '';
+  if (!$('#dlgSikdae').open) $('#dlgSikdae').showModal();
+}
+$('#formSikdae').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('button.primary'), msg = $('#skMsg');
+  const id = f.elements.id.value.trim(), pw = f.elements.pw.value;
+  if (!id || !pw) return;
+  btn.disabled = true;
+  msg.textContent = '식권대장에서 불러오는 중…';
+  try {
+    let r = await api('POST', '/api/sikdae/sync', { id, pw, nickname: myName(false) });
+    if (r.needNickname) { // 이 계정으로는 처음: 닉네임을 정한 뒤 다시 보낸다
+      const name = myName(true);
+      if (!name) { msg.textContent = '닉네임을 정해야 기록을 저장할 수 있습니다.'; return; }
+      r = await api('POST', '/api/sikdae/sync', { id, pw, nickname: name });
+    }
+    f.elements.pw.value = '';
+    if (r.nickname !== myName(false)) LS.set('nickname', r.nickname); // 이 계정으로 쓰던 닉네임으로 잇는다
+    LS.set('sikdae', { nickname: r.nickname, balance: r.balance, at: Date.now(), unmatched: r.unmatched || [] });
+    closeCoach();
+    await loadVisits();
+    $('#dlgSikdae').close();
+    openLog();
+    const miss = (r.unmatched || []).length;
+    toast(`식권대장 내역 ${r.count}건 중 ${r.count - miss}건을 가져왔습니다.` + (miss ? ` (사이트에 없는 식당 ${miss}건 제외)` : ''));
+  } catch (err) { msg.textContent = err.message; }
+  finally { btn.disabled = false; }
+});
+
 function openLog() {
   if (!myName(true)) return;
   renderLog();
@@ -1625,6 +1677,7 @@ document.addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'loc') { $('#geoMsg').textContent = ''; $('#dlgLoc').showModal(); }
   if (act === 'log') openLog();
+  if (act === 'sikdae') openSikdae();
   if (act === 'reload-weather') loadWeather();
   if (act === 'reset') resetFilters();
   if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
@@ -1727,6 +1780,7 @@ $('#coach').addEventListener('click', e => {
   if (!act) return;
   closeCoach(act.dataset.coach === 'x');
   if (act.dataset.coach === 'go') openLog();
+  if (act.dataset.coach === 'sikdae') openSikdae();
 });
 $('#btnLog').addEventListener('click', () => { closeCoach(); openLog(); });
 $('#log').addEventListener('click', async e => {
