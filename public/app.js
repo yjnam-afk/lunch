@@ -1682,14 +1682,14 @@ $('#prefs').addEventListener('click', e => {
 });
 $('#fVisit').addEventListener('change', e => { state.fVisit = e.target.value; refilter(); });
 $('#mine').addEventListener('click', openCard);
-// 처음 온 사람에게 '내 기록'이 뭔지 알려 주는 말풍선 (한 번 닫으면 다시 안 뜬다)
-function closeCoach() {
+// 닉네임을 아직 안 정한 사람에게 '내 기록'이 뭔지 알려 주는 말풍선 (✕로 닫으면 그날만 쉰다)
+function closeCoach(snooze) {
   if ($('#coach').hidden) return;
   $('#coach').hidden = true;
   document.body.classList.remove('has-coach');
-  LS.set('coachLog', 1);
+  if (snooze) LS.set('coachSnooze', todayKey());
 }
-if (params.get('tip') || (!myName(false) && !LS.get('coachLog', 0))) {
+if (params.get('tip') || (!myName(false) && LS.get('coachSnooze', '') !== todayKey())) {
   setTimeout(() => {
     if (document.querySelector('dialog[open]')) return;
     $('#coach').hidden = false;
@@ -1700,7 +1700,7 @@ if (params.get('tip') || (!myName(false) && !LS.get('coachLog', 0))) {
 $('#coach').addEventListener('click', e => {
   const act = e.target.closest('[data-coach]');
   if (!act) return;
-  closeCoach();
+  closeCoach(act.dataset.coach === 'x');
   if (act.dataset.coach === 'go') openLog();
 });
 $('#btnLog').addEventListener('click', () => { closeCoach(); openLog(); });
