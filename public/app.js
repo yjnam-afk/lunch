@@ -52,7 +52,7 @@ const params = new URLSearchParams(location.search);
 const paramLoc = (params.get('loc') || '').split(',').map(Number);
 const dayIndex = () => (params.has('day') ? Number(params.get('day')) % 7 : new Date().getDay());
 const savedMood = LS.get('mood', null);
-// 기본값: 1인 예산 1만원, 인원 3~4명 (바꾸면 예산은 계속, 인원은 그날 하루 기억)
+// 기본값: 1인 예산 1만원, 인원 3~4명 (한 번 바꾸면 다음에 들어와도 마지막 선택을 그대로 기억)
 const DEFAULT_BUDGET = 10000, DEFAULT_PARTY = 4;
 const savedParty = LS.get('party2', null);
 const state = {
@@ -76,7 +76,7 @@ const state = {
   mood: params.get('mood') || (savedMood && savedMood.date === todayKey() ? savedMood.key : null), // 기분은 하루 동안만 기억
   budget: params.has('budget') ? Number(params.get('budget')) || null : LS.get('budget2', DEFAULT_BUDGET), // 1인 예산(원). 계속 기억
   party: params.has('party') ? Number(params.get('party')) || null
-    : (savedParty && savedParty.date === todayKey() ? savedParty.n : DEFAULT_PARTY),                       // 인원. 하루만 기억
+    : (savedParty ? savedParty.n : DEFAULT_PARTY),                                                        // 인원. 계속 기억
   shuffle: 0,
   ctx: null,
   detailId: null,
