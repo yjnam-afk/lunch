@@ -18,6 +18,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const DELAY_MS = 350;
 const argv = process.argv.slice(2);
 const ALL = argv.includes('--all');
+const RETRY = argv.includes('--retry'); // 지난번에 못 찾은 곳을 다시 찾아본다
 const LIMIT = argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : Infinity;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -29,6 +30,9 @@ const siteHeaders = () => {
 
 // ---------- 이름·거리 비교 ----------
 const cleanName = name => name.replace(/\[[^\]]*\]/g, ' ').replace(/[()（）ㅣ|]/g, ' ').replace(/\s+/g, ' ').trim();
+// 지점명·괄호·(주) 등을 뗀 가게 본이름. 예: "경성면옥(도심공항)" → "경성면옥", "리김밥 코엑스점" → "리김밥"
+const coreName = name => cleanName(name.replace(/\([^)]*\)|（[^）]*）/g, ' '))
+  .replace(/\s+\S*(지점|본점|직영점|\d호점|점)$/, '').replace(/\s+(삼성역|삼성|코엑스|강남|대치|봉은사역)$/, '').trim();
 const norm = s => s.toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
 function similarity(a, b) {
   a = norm(a); b = norm(b);
@@ -76,8 +80,14 @@ function pickMatch(r, places) {
     const lat = Number(p.lat), lon = Number(p.lon);
     if (!lat || !lon) continue;
     const dist = meters(r.lat, r.lng, lat, lon);
-    const sim = similarity(cleanName(r.name), p.name || '');
-    const ok = (dist <= 120 && sim >= 0.4) || (dist <= 400 && sim >= 0.7);
+    const core = similarity(coreName(r.name), coreName(p.name || ''));
+    const sim = Math.max(similarity(cleanName(r.name), p.name || ''), core);
+    // 가까우면 이름이 조금 달라도, 본이름이 같으면 조금 멀어도 같은 가게로 본다
+    // 지점이 촘촘한 체인(편의점·카페 등)은 본이름만 같다고 같은 가게로 보지 않는다
+    const chain = /^(CU|GS25|세븐일레븐|이마트24|스타벅스|투썸|파리바게뜨|뚜레쥬르|메가|컴포즈|빽다방|바나프레소|매머드|이디야|할리스|파스쿠찌|맥도날드|롯데리아|써브웨이|본죽)/i.test(cleanName(r.name));
+    const full = similarity(cleanName(r.name), p.name || '');
+    const ok = chain ? (dist <= 60 && full >= 0.6) || (dist <= 200 && full >= 0.9)
+      : (dist <= 150 && sim >= 0.4) || (dist <= 250 && core >= 0.85) || (dist <= 400 && sim >= 0.7);
     if (!ok) continue;
     const score = sim - dist / 1000;
     if (!best || score > best.score) best = { id: p.confirmid, name: p.name, dist: Math.round(dist), sim: +sim.toFixed(2), score };
@@ -89,7 +99,14 @@ async function findPlace(r) {
   const name = cleanName(r.name);
   const road = (r.address.match(/([가-힣0-9]+(?:로|길))\s*\d/) || [])[1];
   const gu = (r.address.match(/([가-힣]+구)\b/) || [])[1];
-  const queries = [...new Set([name, gu && `${name} ${gu}`, road && `${name} ${road}`].filter(Boolean))];
+  const core = coreName(r.name);
+  const dong = (r.address.match(/([가-힣0-9]+동)\b/) || [])[1];
+  const parts = r.name.replace(/\[[^\]]*\]/g, ' ').split(/[ㅣ|]/).map(coreName).filter(p => p.length >= 2);
+  const queries = [...new Set([
+    name, gu && `${name} ${gu}`, road && `${name} ${road}`,
+    core, road && `${core} ${road}`, dong && `${core} ${dong}`, gu && `${core} ${gu}`,
+    ...(parts.length > 1 ? parts.flatMap(p => [p, road && `${p} ${road}`]) : []),
+  ].filter(q => q && q.length >= 2))];
   for (const q of queries) {
     const match = pickMatch(r, await kakaoSearch(q));
     await sleep(DELAY_MS);
@@ -145,6 +162,7 @@ async function main() {
     const r = targets[i];
     try {
       let entry = !ALL && cache[r.name];
+      if (RETRY && entry && !entry.match) entry = null;
       if (!entry) {
         const match = await findPlace(r);
         if (match) {

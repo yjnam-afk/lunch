@@ -76,6 +76,8 @@ const state = {
   ctx: null,
   detailId: null,
   editId: null,
+  reviews: null,       // 열려 있는 음식점의 평가 목록
+  editReview: null,    // 수정 중인 평가
   editExtraTags: [],
   importItems: null,
 };
@@ -539,6 +541,14 @@ function render() {
       </article>`).join('')
     : state.loaded ? '<p class="hint">음식점을 등록하면 날씨·요일·기분에 맞춰 골라 드려요.</p>' : '<div class="skeleton tall"></div>';
 
+  renderList();
+}
+
+// 검색·필터 중에는 이 부분만 다시 그린다 (추천 카드는 그대로 두어 깜빡이지 않게)
+function renderList() {
+  const anchor = document.activeElement === $('#q') ? $('#q') : null;
+  const before = anchor ? anchor.getBoundingClientRect().top : 0;
+
   // 필터 칩
   const catCount = new Map();
   for (const r of state.restaurants) catCount.set(r.category, (catCount.get(r.category) || 0) + 1);
@@ -579,6 +589,11 @@ function render() {
       </article>`;
     }).join('');
   }
+  // 입력 중인 검색창이 화면에서 움직이지 않도록 스크롤을 보정한다
+  if (anchor) {
+    const moved = anchor.getBoundingClientRect().top - before;
+    if (Math.abs(moved) > 1) window.scrollBy(0, moved);
+  }
 }
 
 function tagsHtml(r, max = 99) {
@@ -612,6 +627,8 @@ let draftRating = 0;
 
 async function openDetail(id) {
   state.detailId = id;
+  state.editReview = null;
+  state.reviews = null;
   draftRating = 0;
   renderDetail(null);
   const dlg = $('#dlgDetail');
@@ -619,7 +636,7 @@ async function openDetail(id) {
   dlg.scrollTop = 0;
   try {
     const reviews = await api('GET', `/api/restaurants/${id}/reviews`);
-    if (state.detailId === id) renderDetail(reviews);
+    if (state.detailId === id) { state.reviews = reviews; renderDetail(reviews); }
   } catch (e) { toast(e.message); }
 }
 
@@ -630,6 +647,7 @@ function renderDetail(reviews) {
   const naverUrl = 'https://map.naver.com/p/search/' + encodeURIComponent(`${r._name} ${r.address}`.trim());
   const me = LS.get('nickname', '');
   const priced = r._items.some(m => m.p);
+  const editing = state.editReview;
   $('#detail').innerHTML = `
     ${r._photos.length ? `<div class="gallery">${r._photos.map(u => `<img src="${esc(thumb(u, 'C640x480'))}" data-o="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgFail(this)">`).join('')}</div>` : ''}
     <div class="d-head">
@@ -659,26 +677,26 @@ function renderDetail(reviews) {
       <button class="btn small" data-act="edit">정보 수정</button>
     </div>
     <div class="d-section">
-      <h3>평가 남기기</h3>
-      <form class="review-form" id="formReview">
+      <h3>${editing ? '내 평가 수정' : '평가 남기기'}</h3>
+      <form class="review-form${editing ? ' editing' : ''}" id="formReview">
         <div class="line">
           <div class="star-input" role="radiogroup" aria-label="별점">
             ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= draftRating ? 'on' : ''}" aria-label="${n}점">★</button>`).join('')}
           </div>
-          <input name="nickname" placeholder="닉네임" maxlength="20" required value="${esc(me)}">
+          <input name="nickname" placeholder="닉네임" maxlength="20" required value="${esc(editing ? editing.nickname : me)}"${editing ? ' readonly' : ''}>
         </div>
-        <textarea name="comment" rows="2" maxlength="500" placeholder="한 줄 후기 (선택) — 추천 메뉴, 웨이팅, 양 등"></textarea>
-        <div class="dlg-actions"><button class="btn primary">평가 등록</button></div>
+        <textarea name="comment" rows="2" maxlength="500" placeholder="한 줄 후기 (선택) — 추천 메뉴, 웨이팅, 양 등">${editing ? esc(editing.comment) : ''}</textarea>
+        <div class="dlg-actions">${editing ? '<button type="button" class="btn" data-act="cancel-edit">취소</button>' : ''}<button class="btn primary">${editing ? '수정 저장' : '평가 등록'}</button></div>
       </form>
     </div>
     <div class="d-section">
       <h3>우리 평가 ${reviews ? reviews.length : ''}</h3>
       <div id="reviews">${reviews == null ? '<p class="hint">불러오는 중…</p>'
         : reviews.length ? reviews.map(v => `
-          <div class="review">
+          <div class="review${editing && editing.id === v.id ? ' editing' : ''}">
             <div class="review-top">
               <span><span class="who">${esc(v.nickname)}</span> <span class="rating"><span class="stars">${'★'.repeat(v.rating)}${'☆'.repeat(5 - v.rating)}</span></span></span>
-              <span class="when">${fmtDate(v.created_at)}${v.nickname === me ? ` · <button class="link" data-del-review="${v.id}">삭제</button>` : ''}</span>
+              <span class="when">${fmtDate(v.created_at)}${v.nickname === me ? ` <button class="btn small" data-edit-review="${v.id}">수정</button> <button class="btn small danger" data-del-review="${v.id}">삭제</button>` : ''}</span>
             </div>
             ${v.comment ? `<p>${esc(v.comment)}</p>` : ''}
           </div>`).join('')
@@ -700,6 +718,22 @@ $('#detail').addEventListener('click', async e => {
     draftRating = Number(star.dataset.star);
     for (const b of $('#detail').querySelectorAll('[data-star]')) b.classList.toggle('on', Number(b.dataset.star) <= draftRating);
     return;
+  }
+  const edit = e.target.closest('[data-edit-review]');
+  if (edit) {
+    const review = (state.reviews || []).find(v => v.id === Number(edit.dataset.editReview));
+    if (!review) return;
+    state.editReview = review;
+    draftRating = review.rating;
+    renderDetail(state.reviews);
+    $('#formReview').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    $('#formReview textarea').focus({ preventScroll: true });
+    return;
+  }
+  if (e.target.closest('[data-act="cancel-edit"]')) {
+    state.editReview = null;
+    draftRating = 0;
+    return renderDetail(state.reviews);
   }
   const del = e.target.closest('[data-del-review]');
   try {
@@ -734,10 +768,12 @@ $('#detail').addEventListener('submit', async e => {
   const btn = e.target.querySelector('button.primary');
   btn.disabled = true;
   try {
-    await api('POST', `/api/restaurants/${id}/reviews`, { nickname, rating: draftRating, comment: f.get('comment') });
-    LS.set('nickname', nickname);
+    const editing = state.editReview;
+    if (editing) await api('PUT', `/api/reviews/${editing.id}`, { nickname: editing.nickname, rating: draftRating, comment: f.get('comment') });
+    else await api('POST', `/api/restaurants/${id}/reviews`, { nickname, rating: draftRating, comment: f.get('comment') });
+    if (!editing) LS.set('nickname', nickname);
     await refreshOne(id);
-    toast('평가를 등록했습니다.');
+    toast(editing ? '평가를 수정했습니다.' : '평가를 등록했습니다.');
     openDetail(id);
   } catch (err) { toast(err.message); btn.disabled = false; }
 });
@@ -984,7 +1020,7 @@ document.addEventListener('click', e => {
   if (e.target instanceof HTMLDialogElement) e.target.close(); // 바깥(배경) 클릭
 });
 
-const refilter = () => { state.limit = 24; render(); };
+const refilter = full => { state.limit = 24; if (full === true) render(); else renderList(); };
 function resetFilters() {
   state.q = ''; state.cats.clear(); state.tags.clear(); state.dish = null;
   state.maxPrice = state.maxWalk = state.minRating = null;
@@ -998,22 +1034,21 @@ $('#moods').addEventListener('click', e => {
   state.mood = state.mood === b.dataset.mood ? null : b.dataset.mood;
   LS.set('mood', { key: state.mood, date: todayKey() });
   state.shuffle = 0;
-  intro();
-  refilter();
+  intro(); refilter(true);
 });
 $('#budgets').addEventListener('click', e => {
   const b = e.target.closest('[data-budget]');
   if (!b) return;
   state.budget = b.dataset.budget ? Number(b.dataset.budget) : null;
   LS.set('budget', state.budget);
-  state.shuffle = 0; intro(); refilter();
+  state.shuffle = 0; intro(); refilter(true);
 });
 $('#parties').addEventListener('click', e => {
   const b = e.target.closest('[data-party]');
   if (!b) return;
   state.party = b.dataset.party ? Number(b.dataset.party) : null;
   LS.set('party', { n: state.party, date: todayKey() });
-  state.shuffle = 0; intro(); refilter();
+  state.shuffle = 0; intro(); refilter(true);
 });
 $('#q').addEventListener('input', e => { state.q = e.target.value; refilter(); });
 const numOrNull = v => (v === '' ? null : Number(v));
@@ -1027,7 +1062,7 @@ $('#catChips').addEventListener('click', e => {
   const c = e.target.closest('[data-cat]'); if (c) toggle(state.cats, c.dataset.cat);
 });
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
-$('#btnMore').addEventListener('click', () => { state.limit += 24; render(); });
+$('#btnMore').addEventListener('click', () => { state.limit += 24; renderList(); });
 $('#btnShuffle').addEventListener('click', () => { state.shuffle++; intro(); render(); });
 $('#btnAdd').addEventListener('click', () => openEdit(null));
 $('#btnImport').addEventListener('click', () => $('#dlgImport').showModal());

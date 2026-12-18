@@ -308,7 +308,7 @@ input:focus, select:focus, textarea:focus {
 #tagChips .chip { color: var(--muted); }
 #tagChips .chip.on { background: var(--accent); color: var(--accent-ink); }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px 16px; min-height: 100vh; align-content: start; overflow-anchor: none; }
 .card {
   cursor: pointer;
   display: flex; flex-direction: column;
@@ -442,6 +442,10 @@ textarea { resize: vertical; }
 .review-top .who { font-weight: 700; }
 .review-top .when { color: var(--muted); }
 .review p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.review.editing { box-shadow: 0 0 0 2px var(--accent); }
+.review .btn.small { padding: 3px 10px; font-size: 12px; background: var(--card); }
+.review-form.editing { background: var(--accent-soft); border-radius: var(--r-md); padding: 14px; }
+.review-form input[readonly] { opacity: .65; }
 
 .loc-search { display: flex; gap: 8px; }
 #locResults { display: flex; flex-direction: column; gap: 6px; }
