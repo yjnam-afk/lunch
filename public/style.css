@@ -934,4 +934,6 @@ button.cal-d:active { transform: scale(.94); }
 .wallet-sk span { opacity: .6; margin-left: 4px; font-size: 12px; }
 .log-list .amt.sk { font-weight: 650; margin-right: 4px; }
 .sk-alt { align-self: center; font-size: 13px; font-weight: 600; color: var(--muted); }
-.regular.more { color: var(--muted); font-weight: 700; }
+/* 단골집 딱지는 모두 같은 높이로 (그림·숫자가 없는 '더 보기'도 같게) */
+.regular { min-height: 40px; box-sizing: border-box; }
+.regular.more { color: var(--muted); font-weight: 700; padding: 8px 16px; justify-content: center; }
