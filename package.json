@@ -1,0 +1,15 @@
+{
+  "name": "lunch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "식권대장 음식점 검색 · 날씨 추천 · 평가",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.0"
+  }
+}

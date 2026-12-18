@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>점심 뭐 먹지 · 식권대장 맛집</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <h1>🍚 점심 뭐 먹지 <small>식권대장 음식점</small></h1>
+      <div class="top-actions">
+        <button class="btn" id="btnImport">가져오기</button>
+        <button class="btn primary" id="btnAdd">+ 음식점 추가</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" id="hero">
+      <div class="eyebrow" id="eyebrow"></div>
+      <h2 class="headline" id="headline">오늘 점심, 뭐 먹지?</h2>
+      <p class="subline" id="subline"></p>
+      <div class="mood-block">
+        <span class="mood-label">오늘 기분은?</span>
+        <div class="moods" id="moods"></div>
+      </div>
+      <div class="opt-row">
+        <div class="opt"><span class="mood-label">1인 예산</span><div class="seg" id="budgets"></div></div>
+        <div class="opt"><span class="mood-label">인원</span><div class="seg" id="parties"></div></div>
+      </div>
+    </section>
+
+    <section class="rec">
+      <div class="sec-head">
+        <div>
+          <h2>오늘의 추천</h2>
+          <div class="dishes" id="dishes"></div>
+        </div>
+        <button class="btn" id="btnShuffle">🎲 다른 추천</button>
+      </div>
+      <div class="picks" id="picks"></div>
+    </section>
+
+    <section class="browse" id="browse">
+      <div class="sec-head">
+        <h2>전체 음식점 <span class="count" id="count"></span></h2>
+      </div>
+      <div class="filters">
+        <input type="search" id="q" placeholder="이름, 메뉴, 주소, 태그로 검색" autocomplete="off">
+        <div class="selects">
+          <select id="fSort" aria-label="정렬">
+            <option value="rec">추천순</option>
+            <option value="rating">평점 높은순</option>
+            <option value="reviews">평가 많은순</option>
+            <option value="walk">가까운순</option>
+            <option value="price">가격 낮은순</option>
+            <option value="name">이름순</option>
+          </select>
+          <select id="fPrice" aria-label="가격">
+            <option value="">가격 전체</option>
+            <option value="8000">8,000원 이하</option>
+            <option value="10000">10,000원 이하</option>
+            <option value="12000">12,000원 이하</option>
+            <option value="15000">15,000원 이하</option>
+          </select>
+          <select id="fWalk" aria-label="도보 시간">
+            <option value="">거리 전체</option>
+            <option value="5">도보 5분 이내</option>
+            <option value="10">도보 10분 이내</option>
+            <option value="15">도보 15분 이내</option>
+          </select>
+          <select id="fRating" aria-label="평점">
+            <option value="">평점 전체</option>
+            <option value="3">★ 3.0 이상</option>
+            <option value="4">★ 4.0 이상</option>
+            <option value="4.5">★ 4.5 이상</option>
+          </select>
+        </div>
+        <div class="chips" id="catChips"></div>
+        <div class="chips" id="tagChips"></div>
+      </div>
+      <div class="grid" id="list"></div>
+      <div class="more"><button class="btn" id="btnMore" hidden>더 보기</button></div>
+    </section>
+  </main>
+
+  <!-- 상세 / 평가 -->
+  <dialog id="dlgDetail"><div class="dlg-body" id="detail"></div></dialog>
+
+  <!-- 추가 / 수정 -->
+  <dialog id="dlgEdit">
+    <form class="dlg-body" id="formEdit">
+      <h2 id="editTitle">음식점 추가</h2>
+      <label>이름 *<input name="name" required maxlength="100"></label>
+      <div class="row">
+        <label>분류<input name="category" list="catList" maxlength="30" placeholder="한식, 중식, 일식…"></label>
+        <label>1인 평균 가격(원)<input name="price" type="number" min="0" step="500" placeholder="9000"></label>
+        <label>도보(분)<input name="walk_min" type="number" min="0" max="180" placeholder="5"></label>
+      </div>
+      <datalist id="catList"></datalist>
+      <label>대표 메뉴 <span class="hint">쉼표로 구분</span><input name="menus" placeholder="김치찌개, 제육볶음"></label>
+      <fieldset>
+        <legend>태그 <span class="hint">비워 두면 이름·메뉴로 자동 추정합니다</span></legend>
+        <div class="chips" id="editTags"></div>
+      </fieldset>
+      <label>주소<input name="address" maxlength="200"></label>
+      <div class="row">
+        <label>전화<input name="phone" maxlength="30"></label>
+        <label>위도<input name="lat" inputmode="decimal" placeholder="37.5…"></label>
+        <label>경도<input name="lng" inputmode="decimal" placeholder="127.0…"></label>
+      </div>
+      <label>메모<textarea name="memo" rows="2" maxlength="500" placeholder="식권 사용 조건, 웨이팅 등"></textarea></label>
+      <div class="dlg-actions">
+        <button type="button" class="btn" data-close>취소</button>
+        <button type="submit" class="btn primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 가져오기 -->
+  <dialog id="dlgImport">
+    <div class="dlg-body">
+      <h2>음식점 목록 가져오기</h2>
+      <p class="hint">엑셀에서 복사한 표, CSV, 또는 JSON을 그대로 붙여넣으세요. 첫 줄이 제목(이름·분류·주소·메뉴·가격·도보·위도·경도 등)이면 자동으로 맞춥니다. 같은 이름이 이미 있으면 빈 칸만 채웁니다.</p>
+      <textarea id="importText" rows="9" placeholder="이름	분류	주소	대표메뉴	가격&#10;할매국밥	한식	○○로 12	순대국밥, 수육	9000"></textarea>
+      <div id="importPreview"></div>
+      <div class="dlg-actions">
+        <button type="button" class="btn" data-close>닫기</button>
+        <button type="button" class="btn" id="btnPreview">미리보기</button>
+        <button type="button" class="btn primary" id="btnDoImport" disabled>가져오기</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 위치 -->
+  <dialog id="dlgLoc">
+    <div class="dlg-body">
+      <h2>날씨 기준 위치</h2>
+      <button type="button" class="btn primary block" id="btnGeo">📍 현재 위치 사용</button>
+      <p class="hint" id="geoMsg"></p>
+      <form id="formLoc" class="loc-search">
+        <input id="locQuery" placeholder="지역 이름으로 찾기 (예: 강남구, 판교)">
+        <button class="btn">찾기</button>
+      </form>
+      <div id="locResults"></div>
+      <div class="dlg-actions"><button type="button" class="btn" data-close>닫기</button></div>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>

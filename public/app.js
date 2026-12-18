@@ -1,0 +1,1073 @@
+'use strict';
+
+// ══════════ 도구 ══════════
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const won = n => Number(n).toLocaleString('ko-KR') + '원';
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem('lunch.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('lunch.' + k, JSON.stringify(v)); } catch { /* 저장 불가 환경 */ } },
+};
+const todayKey = () => new Date().toLocaleDateString('sv-SE');
+// 사진은 카카오 이미지 서버가 알맞은 크기로 줄여 준다
+const thumb = (url, spec = 'C480x360') => `https://img1.kakaocdn.net/cthumb/local/${spec}.fwebp.q70/?fname=${encodeURIComponent(url)}`;
+
+window.imgFail = img => { if (img.dataset.o && !img.dataset.retried) { img.dataset.retried = '1'; img.src = img.dataset.o; } else img.remove(); };
+
+const toastEl = $('#toast');
+toastEl.setAttribute('popover', 'manual');
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ }
+  toastEl.showPopover(); // 다시 열어 대화상자 위로 올린다
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ } }, 2600);
+}
+
+async function api(method, url, body) {
+  for (let attempt = 0; ; attempt++) {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const code = LS.get('passcode', '');
+    if (code) headers['X-Passcode'] = encodeURIComponent(code);
+    const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (res.status === 401 && attempt < 3) {
+      const input = prompt(attempt ? '입장 코드가 맞지 않습니다. 다시 입력해 주세요.' : '입장 코드를 입력해 주세요.');
+      if (input == null) throw new Error('입장 코드가 필요합니다.');
+      LS.set('passcode', input.trim());
+      continue;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `요청에 실패했습니다 (${res.status})`);
+    return data;
+  }
+}
+
+// ══════════ 상태 ══════════
+const params = new URLSearchParams(location.search);
+const paramLoc = (params.get('loc') || '').split(',').map(Number);
+const dayIndex = () => (params.has('day') ? Number(params.get('day')) % 7 : new Date().getDay());
+const savedMood = LS.get('mood', null);
+const savedParty = LS.get('party', null);
+const state = {
+  restaurants: [],
+  loaded: false,
+  q: '',
+  cats: new Set(),
+  tags: new Set(),
+  dish: null,                 // 추천 메뉴 칩으로 고른 메뉴 종류
+  maxPrice: null,
+  maxWalk: null,
+  minRating: null,
+  sort: 'rec',
+  limit: 24,
+  loc: paramLoc.length === 2 && paramLoc.every(Number.isFinite)
+    ? { name: '지정 위치', lat: paramLoc[0], lng: paramLoc[1], source: 'geo', fixed: true }
+    : LS.get('loc', null),    // { name, lat, lng, source: 'geo' | 'manual' }
+  weather: null,
+  weatherState: 'idle',       // idle | loading | ok | error | noloc
+  cond: null,
+  mood: params.get('mood') || (savedMood && savedMood.date === todayKey() ? savedMood.key : null), // 기분은 하루 동안만 기억
+  budget: params.has('budget') ? Number(params.get('budget')) || null : LS.get('budget', null), // 1인 예산(원). 계속 기억
+  party: params.has('party') ? Number(params.get('party')) || null
+    : (savedParty && savedParty.date === todayKey() ? savedParty.n : null),                       // 인원. 하루만 기억
+  shuffle: 0,
+  ctx: null,
+  detailId: null,
+  editId: null,
+  editExtraTags: [],
+  importItems: null,
+};
+
+// ══════════ 메뉴 종류 사전 ══════════
+// 가게 이름·메뉴에서 "어떤 음식을 파는 집인지" 알아내고, 음식마다 성격(속성)을 붙인다.
+// 추천은 이 속성에 날씨·요일·기분별 가중치를 곱해 계산한다.
+const DISHES = [
+  { key: '국밥', icon: '🍲', re: /국밥|곰탕|설렁탕|갈비탕|해장국|감자탕|뼈해장|뼈전골|순대국|육개장|삼계탕|추어탕|미역국|도가니|내장탕|선지/, attrs: ['국물', '따뜻한', '든든한', '해장', '한식'] },
+  { key: '찌개', icon: '🥘', re: /찌개|전골|순두부|부대|청국장|짜글이/, attrs: ['국물', '따뜻한', '한식'] },
+  { key: '칼국수', icon: '🍜', re: /칼국수|수제비|만두국|떡국|(?<!콩|막|비빔|쟁반|쌀)국수/, attrs: ['국물', '따뜻한', '면', '비 오는 날'] },
+  { key: '냉면', icon: '🧊', re: /냉면|막국수|밀면|콩국수|메밀|소바|모밀|물회/, attrs: ['시원한', '면'] },
+  { key: '짬뽕', icon: '🌶️', re: /짬뽕/, attrs: ['국물', '따뜻한', '매콤한', '면', '해장', '비 오는 날'] },
+  { key: '중식', icon: '🥟', re: /짜장|탕수육|마파|볶음밥|중식|딤섬|훠궈|양꼬치/, attrs: ['든든한'] },
+  { key: '마라', icon: '🔥', re: /마라/, attrs: ['매콤한', '국물', '따뜻한'] },
+  { key: '돈까스', icon: '🍛', re: /돈까스|돈가스|카츠|까스/, attrs: ['든든한'] },
+  { key: '초밥', icon: '🍣', re: /초밥|스시|사시미|회덮밥|카이센|오마카세|참치회/, attrs: ['가벼운', '특별한 날'] },
+  { key: '라멘·우동', icon: '🍥', re: /라멘|우동|라면|츠케멘/, attrs: ['국물', '따뜻한', '면'] },
+  { key: '덮밥', icon: '🍚', re: /덮밥|규동|텐동|카레|커리|오므라이스|오무|솥밥|함박/, attrs: ['든든한', '빠른 식사'] },
+  { key: '비빔밥', icon: '🥗', re: /비빔밥|돌솥|쌈밥|보리밥/, attrs: ['가벼운', '한식'] },
+  { key: '쌀국수', icon: '🍲', re: /쌀국수|베트남|팟타이|분짜|태국|똠얌|포메인|포베이/, attrs: ['국물', '따뜻한', '면', '해장', '가벼운'] },
+  { key: '파스타', icon: '🍝', re: /파스타|피자|리조또|스테이크|브런치|이탈리|비스트로|뇨끼/, attrs: ['특별한 날'] },
+  { key: '버거', icon: '🍔', re: /버거|맥도날드|롯데리아|쉐이크쉑|맘스터치|KFC|프랭크/i, attrs: ['빠른 식사', '든든한'] },
+  { key: '샐러드', icon: '🥗', re: /샐러드|포케|샐러디|그릭|요거트볼/, attrs: ['가벼운', '시원한'] },
+  { key: '분식', icon: '🍢', re: /김밥|떡볶이|분식|순대(?!국)|튀김|라볶이|쫄면/, attrs: ['빠른 식사', '가성비'] },
+  { key: '고기', icon: '🥩', re: /불고기|제육|갈비(?!탕)|삼겹|목살|고기|구이|한우|육회|보쌈|족발|수육|곱창|막창|닭갈비|찜닭/, attrs: ['고기', '든든한', '한식'] },
+  { key: '치킨', icon: '🍗', re: /치킨|통닭|닭강정/, attrs: ['고기', '든든한'] },
+  { key: '매운 볶음', icon: '🌶️', re: /낙지|쭈꾸미|주꾸미|불닭|아구찜|닭발|오징어볶음|매운|떡볶이|닭갈비/, attrs: ['매콤한', '든든한'] },
+  { key: '샌드위치', icon: '🥪', re: /샌드위치|토스트|베이글|써브웨이|서브웨이|핫도그|파니니/, attrs: ['빠른 식사', '가벼운'] },
+  { key: '백반', icon: '🍱', re: /백반|정식|정찬|한식뷔페|뷔페|도시락|밥상|집밥|가정식/, attrs: ['든든한', '한식', '가성비'] },
+  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|스프|수프/, attrs: ['따뜻한', '가벼운', '해장'] },
+  { key: '전', icon: '🥞', re: /파전|빈대떡|부침|전집|막걸리/, attrs: ['비 오는 날'] },
+  { key: '세계 음식', icon: '🌮', re: /타코|부리또|멕시|인도|케밥|쿠바|커리|탄두리/, attrs: ['특별한 날'] },
+];
+const SOLO_DISHES = ['국밥', '칼국수', '냉면', '짬뽕', '돈까스', '라멘·우동', '덮밥', '비빔밥', '쌀국수', '버거', '샐러드', '분식', '샌드위치', '백반', '죽'];
+const SHARE_DISHES = ['찌개', '중식', '마라', '파스타', '고기', '치킨', '매운 볶음', '전', '초밥', '세계 음식'];
+for (const d of DISHES) {
+  if (SOLO_DISHES.includes(d.key)) d.attrs.push('혼밥');
+  if (SHARE_DISHES.includes(d.key)) d.attrs.push('여럿이');
+}
+const dishByKey = Object.fromEntries(DISHES.map(d => [d.key, d]));
+// 여럿이 시켜야 하는 메뉴 (혼자일 때는 추천 메뉴에서 뺀다)
+const SHARE_ITEM = /[2-9]\s*인|\((중|대|특대|中|大)\)|한\s*마리|반\s*마리|세트|모둠|모듬|전골|플래터/;
+
+// 화면에 보이는 태그 (직접 달 수도 있다)
+const VOCAB = ['국물', '따뜻한', '시원한', '매콤한', '든든한', '가벼운', '면', '고기', '해장', '빠른 식사', '가성비', '특별한 날', '비 오는 날', '혼밥', '여럿이', '단체'];
+const HIDDEN_ATTRS = new Set(['한식']);
+const NOT_MENU = /콜라|사이다|보리차|음료|생수|공기밥|현미밥|변경|추가|환타|스프라이트|탄산|맥주|소주|쿠폰|\d원권|사리$/;
+const splitList = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+
+function decorate(r) {
+  // 이름 앞의 [점심전용] 같은 머리말은 배지로 뺀다
+  const head = r.name.match(/^\s*\[([^\]]+)\]\s*/);
+  r._badge = head ? head[1] : '';
+  r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
+
+  let items = [];
+  try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p })); } catch { /* 형식 오류 */ }
+  if (!items.length) items = splitList(r.menus).map(n => ({ n, p: null }));
+  const food = items.filter(m => !NOT_MENU.test(m.n));
+  r._items = food.length ? food : items;
+  r._menus = r._items.slice(0, 6).map(m => m.n);
+
+  const text = `${r._name} ${r._items.map(m => m.n).join(' ')} ${r.category}`;
+  r._dishes = DISHES.filter(d => d.re.test(text));
+  r._manual = splitList(r.tags);
+  const attrs = new Set(r._dishes.flatMap(d => d.attrs));
+  if (/한식/.test(r.category)) attrs.add('한식');
+  if (r.price != null && r.price <= 9000) attrs.add('가성비');
+  for (const t of r._manual) attrs.add(t);
+  r._attrs = attrs;
+  r._auto = [...attrs].filter(t => !r._manual.includes(t) && !HIDDEN_ATTRS.has(t));
+  r._tags = new Set([...r._manual, ...r._auto]);
+  r._photos = String(r.photos || r.image || '').split(/\s+/).filter(Boolean);
+  r._lunch = !/카페|디저트|편의점|마트|베이커리/.test(r.category); // 점심 추천 대상인지
+  r._hay = [r.name, r.category, r.address, r._items.map(m => m.n).join(' '), [...r._tags].join(' '), r._dishes.map(d => d.key).join(' '), r.memo].join(' ').toLowerCase();
+  return r;
+}
+
+// ══════════ 거리 ══════════
+function walkOf(r) {
+  if (r.walk_min != null) return r.walk_min;
+  const loc = state.loc;
+  if (!loc || loc.source !== 'geo' || r.lat == null || r.lng == null) return null;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(r.lat - loc.lat), dLng = rad(r.lng - loc.lng);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(loc.lat)) * Math.cos(rad(r.lat)) * Math.sin(dLng / 2) ** 2;
+  const meters = 6371000 * 2 * Math.asin(Math.sqrt(a));
+  const min = Math.ceil(meters * 1.3 / 75); // 직선거리 보정 1.3배, 분당 75m
+  return min > 180 ? null : Math.max(1, min);
+}
+
+// ══════════ 날씨 ══════════
+const WMO = [
+  [0, '맑음', '☀️'], [1, '대체로 맑음', '🌤️'], [2, '구름 조금', '⛅'], [3, '흐림', '☁️'],
+  [48, '안개', '🌫️'], [57, '이슬비', '🌦️'], [67, '비', '🌧️'], [77, '눈', '❄️'],
+  [82, '소나기', '🌧️'], [86, '눈', '❄️'], [99, '뇌우', '⛈️'],
+];
+const wmo = code => WMO.find(([max]) => code <= max) || [code, '날씨', '🌡️'];
+
+function analyze(w) {
+  const c = w.code;
+  const snow = (c >= 71 && c <= 77) || c === 85 || c === 86;
+  const rain = !snow && ((c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95 || w.precip > 0.2);
+  const cold = w.feels <= 5;
+  const chilly = !cold && w.feels <= 12;
+  const hot = w.feels >= 28;
+  const dust = (w.pm10 ?? 0) > 80 || (w.pm25 ?? 0) > 35;
+  const nice = !rain && !snow && !dust && !cold && !chilly && !hot && c <= 2;
+  const mood = snow ? 'snow' : rain ? 'rain' : hot ? 'hot' : cold ? 'cold' : dust ? 'dust' : c <= 1 ? 'sunny' : 'cloudy';
+  return { snow, rain, cold, chilly, hot, dust, nice, mood };
+}
+
+async function loadWeather() {
+  const loc = state.loc;
+  if (!loc) { state.weatherState = 'noloc'; state.weather = state.cond = null; return render(); }
+  state.weatherState = 'loading';
+  renderHero();
+  const json = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); };
+  const p = `latitude=${loc.lat}&longitude=${loc.lng}`;
+  try {
+    const [w, air] = await Promise.all([
+      json(`https://api.open-meteo.com/v1/forecast?${p}&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto`),
+      json(`https://air-quality-api.open-meteo.com/v1/air-quality?${p}&current=pm10,pm2_5`).catch(() => null),
+    ]);
+    state.weather = {
+      temp: w.current.temperature_2m,
+      feels: w.current.apparent_temperature,
+      precip: w.current.precipitation ?? 0,
+      code: w.current.weather_code,
+      pm10: air?.current?.pm10 ?? null,
+      pm25: air?.current?.pm2_5 ?? null,
+    };
+    state.cond = analyze(state.weather);
+    state.weatherState = 'ok';
+  } catch {
+    state.weather = state.cond = null;
+    state.weatherState = 'error';
+  }
+  intro();
+  render();
+}
+
+function locateByGeo() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation || !window.isSecureContext) {
+      return reject(new Error('이 주소(http)에서는 브라우저가 위치 사용을 막습니다. 지역 이름으로 설정해 주세요.'));
+    }
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({ name: '현재 위치', lat: +pos.coords.latitude.toFixed(4), lng: +pos.coords.longitude.toFixed(4), source: 'geo' }),
+      err => reject(new Error(err.code === 1 ? '위치 권한이 거부되었습니다. 지역 이름으로 설정해 주세요.' : '현재 위치를 가져오지 못했습니다.')),
+      { timeout: 8000, maximumAge: 10 * 60 * 1000 },
+    );
+  });
+}
+
+function setLoc(loc) {
+  state.loc = loc;
+  if (!loc.fixed) LS.set('loc', loc);
+  return loadWeather();
+}
+
+// ══════════ 추천: 날씨 × 요일 × 기분 ══════════
+const DAYS = [
+  { name: '일요일', theme: '주말엔 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
+  { name: '월요일', theme: '월요일엔 든든한 한식', w: { '든든한': 1.2, '한식': 1 } },
+  { name: '화요일', theme: '화끈하게 매콤한 화요일', w: { '매콤한': 1.6 } },
+  { name: '수요일', theme: '수요일은 면 요일', w: { '면': 1.8 } },
+  { name: '목요일', theme: '목요일엔 고기로 충전', w: { '고기': 1.6, '든든한': 0.6 } },
+  { name: '금요일', theme: '금요일엔 조금 특별하게', w: { '특별한 날': 1.8 } },
+  { name: '토요일', theme: '주말엔 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
+];
+
+const MOODS = [
+  { key: 'hearty', icon: '💪', label: '든든하게', reason: '든든하게', w: { '든든한': 3, '고기': 1.5, '가벼운': -2 } },
+  { key: 'light', icon: '🥗', label: '가볍게', reason: '가볍게', w: { '가벼운': 3.2, '든든한': -1.5 } },
+  { key: 'spicy', icon: '🌶️', label: '스트레스! 매콤하게', reason: '스트레스엔 매콤하게', w: { '매콤한': 3.8 } },
+  { key: 'hangover', icon: '🥴', label: '해장·속 편하게', reason: '속 풀리는 메뉴', w: { '해장': 3.5, '국물': 1.5, '매콤한': -1, '특별한 날': -1 } },
+  { key: 'treat', icon: '🎉', label: '기분 내고 싶어', reason: '기분 내는 날', w: { '특별한 날': 3.5, '가성비': -1 }, noPrice: true },
+  { key: 'busy', icon: '⏰', label: '바빠요', reason: '빨리 먹기 좋음', w: { '빠른 식사': 3.2 }, near: 2.2 },
+  { key: 'save', icon: '💸', label: '아껴야 해요', reason: '부담 없는 가격', w: { '가성비': 2.5, '특별한 날': -2 }, cheap: true },
+  { key: 'any', icon: '🤷', label: '아무거나', reason: '', w: {}, random: 3 },
+];
+const moodByKey = Object.fromEntries(MOODS.map(m => [m.key, m]));
+
+const BUDGETS = [[null, '상관없음'], [8000, '8천원'], [10000, '1만원'], [12000, '1.2만원'], [15000, '1.5만원'], [20000, '2만원']];
+const PARTIES = [
+  { n: null, label: '상관없음', w: {} },
+  { n: 1, label: '혼자', reason: '혼밥하기 좋음', w: { '혼밥': 2.6, '여럿이': -2.6, '단체': -1 } },
+  { n: 2, label: '2명', reason: '둘이 먹기 좋음', w: { '여럿이': 0.4 } },
+  { n: 4, label: '3~4명', reason: '여럿이 나눠 먹기 좋음', w: { '여럿이': 2.2, '단체': 1.2, '빠른 식사': -0.6 } },
+  { n: 6, label: '5명 이상', reason: '단체로 가기 좋음', w: { '여럿이': 2.6, '단체': 3.6, '혼밥': -1.4, '빠른 식사': -1 } },
+];
+const budgetLabel = b => (BUDGETS.find(x => x[0] === b) || [b, won(b)])[1];
+
+// 지금 상황(날씨·요일·기분)을 "속성별 가중치"로 바꾼다
+function buildContext() {
+  const weights = new Map(); // 속성 → [{ w, label }]
+  const add = (attr, w, label) => { if (!weights.has(attr)) weights.set(attr, []); weights.get(attr).push({ w, label }); };
+  const ctx = { weights, free: 6, rate: 0.12, cheap: false, random: 1, noPrice: false, phrase: '오늘 점심은', day: DAYS[dayIndex()], mood: moodByKey[state.mood] || null };
+  const c = state.cond;
+
+  if (c) {
+    if (c.rain || c.snow) {
+      const label = c.snow ? '눈 오는 날' : '비 오는 날';
+      add('비 오는 날', 2.2, `${label} 생각나는 메뉴`); add('국물', 1.6, `${label}엔 국물`); add('따뜻한', 0.8, null);
+      ctx.free = 3; ctx.rate = 0.3;
+      ctx.phrase = c.snow ? '눈 오는 날엔' : '비 오는 날엔';
+    }
+    if (c.cold) { add('국물', 2, '추운 날엔 뜨끈하게'); add('따뜻한', 1.4, '추운 날엔 뜨끈하게'); add('시원한', -2.5, null); if (!c.rain && !c.snow) ctx.phrase = '추운 날엔'; }
+    if (c.chilly) { add('국물', 1, '쌀쌀한 날엔 따뜻하게'); add('따뜻한', 0.9, '쌀쌀한 날엔 따뜻하게'); add('시원한', -1, null); if (!c.rain && !c.snow) ctx.phrase = '쌀쌀한 날엔'; }
+    if (c.hot) {
+      add('시원한', 2.6, '더운 날엔 시원하게'); add('가벼운', 1, '더운 날엔 가볍게'); add('국물', -1.5, null); add('따뜻한', -1, null);
+      ctx.free = 5; ctx.rate = 0.18;
+      if (!c.rain) ctx.phrase = '더운 날엔';
+    }
+    if (c.dust) { ctx.free = Math.min(ctx.free, 4); ctx.rate = Math.max(ctx.rate, 0.22); if (!c.rain && !c.snow && !c.cold && !c.hot) ctx.phrase = '미세먼지 나쁜 날엔'; }
+    if (c.nice) { ctx.free = 10; ctx.rate = 0.08; ctx.phrase = '날씨 좋은 날엔'; }
+  }
+  for (const [attr, w] of Object.entries(ctx.day.w)) add(attr, w, ctx.day.theme);
+  if (ctx.mood) {
+    for (const [attr, w] of Object.entries(ctx.mood.w)) add(attr, w, ctx.mood.reason || null);
+    if (ctx.mood.near) ctx.rate *= ctx.mood.near;
+    if (ctx.mood.cheap) ctx.cheap = true;
+    if (ctx.mood.random) ctx.random = ctx.mood.random;
+    if (ctx.mood.noPrice) ctx.noPrice = true;
+  }
+  ctx.party = PARTIES.find(p => p.n === state.party && p.n != null) || null;
+  if (ctx.party) for (const [attr, w] of Object.entries(ctx.party.w)) add(attr, w, w > 0 ? ctx.party.reason : null);
+  ctx.budget = state.budget || null;
+  return ctx;
+}
+
+function attrScore(attrs, ctx) {
+  let s = 0;
+  const why = [];
+  for (const a of attrs) for (const { w, label } of ctx.weights.get(a) || []) {
+    s += w;
+    if (w > 0 && label) why.push({ w, label });
+  }
+  return { s, why };
+}
+
+function jitter(id) {
+  const key = `${id}|${todayKey()}|${state.shuffle}`;
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0) / 4294967296;
+}
+
+function scoreOf(r, ctx) {
+  // 1) 평점: 우리 평가를 우선하고, 없으면 카카오맵 평점을 약하게 참고한다
+  const n = r.review_count, avg = r.rating_avg ?? 0;
+  const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
+  let s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw);
+
+  // 2) 오늘 상황과 이 집 메뉴가 얼마나 맞는지
+  let best = null, why = [];
+  const scored = r._dishes.map(d => ({ d, ...attrScore(d.attrs, ctx) })).sort((a, b) => b.s - a.s);
+  if (scored.length) {
+    best = scored[0].d;
+    s += scored[0].s + (scored[1] ? scored[1].s * 0.25 : 0);
+    why = scored[0].why;
+    const extra = attrScore(r._manual.filter(t => !best.attrs.includes(t)), ctx); // 직접 단 태그
+    s += extra.s * 0.6; why.push(...extra.why);
+  } else {
+    const a = attrScore(r._attrs, ctx);
+    s += a.s * 0.6 - 1.2; why = a.why;
+  }
+
+  // 3) 거리, 가격
+  const walk = r._walk;
+  const reasons = [];
+  if (walk != null) {
+    s -= Math.max(0, walk - ctx.free) * ctx.rate + Math.max(0, walk - 15) * 0.3;
+    if (walk <= 5) reasons.push(`도보 ${walk}분`);
+    else if (state.cond && state.cond.nice && walk >= 7 && walk <= 13) { s += 0.4; reasons.push('산책 겸 걷기 좋은 거리'); }
+  }
+  if (ctx.cheap) s -= r.price == null ? 0.6 : Math.max(0, r.price - 9000) / 1500;
+  else if (!ctx.noPrice && r.price != null) s -= Math.max(0, r.price - 16000) / 4000;
+
+  // 예산: 이 집에서 예산 안에 먹을 수 있는 식사 메뉴가 있는지 실제 메뉴 가격으로 본다
+  const solo = ctx.party && ctx.party.n === 1;
+  const month = new Date().getMonth() + 1;
+  const offSeason = month >= 10 || month <= 3 ? /여름|하절기|냉면|냉모밀|콩국수|물회/ : month >= 6 && month <= 8 ? /겨울|동절기/ : null;
+  const orderable = r._items.filter(m => !(solo && SHARE_ITEM.test(m.n)) && !(offSeason && /\(.*(여름|겨울|하절기|동절기).*\)/.test(m.n) && offSeason.test(m.n)));
+  let affordable = orderable;
+  if (ctx.budget) {
+    const mains = orderable.filter(m => m.p >= 5500);
+    affordable = orderable.filter(m => m.p && m.p <= ctx.budget);
+    if (mains.length) {
+      const cheapest = Math.min(...mains.map(m => m.p));
+      if (cheapest > ctx.budget) s -= 6 + (cheapest - ctx.budget) / 1000;           // 예산으로는 먹을 게 없음
+      else { s += 0.5 + 0.9 * mains.filter(m => m.p <= ctx.budget).length / mains.length; reasons.push(`예산 ${budgetLabel(ctx.budget)} 안에서 가능`); }
+    } else if (r.price != null) {
+      if (r.price > ctx.budget) s -= 4 + (r.price - ctx.budget) / 1500;
+      else { s += 0.8; reasons.push(`예산 ${budgetLabel(ctx.budget)} 안에서 가능`); }
+    } else s -= 1.5;                                                                // 가격을 모르는 집은 뒤로
+  }
+
+  if (!r._lunch) s -= 6;         // 카페·편의점은 점심 추천에서 뒤로
+  if (r.image) s += 0.25;
+  s += jitter(r.id) * 0.9 * ctx.random; // 매일, 그리고 '다른 추천'마다 조금씩 다르게
+
+  why.sort((a, b) => b.w - a.w);
+  // 이유 순서: 가장 큰 이유 → 예산 → 나머지
+  const whyLabels = [...new Set(why.map(x => x.label))];
+  const budgetWhy = reasons.filter(x => x.startsWith('예산'));
+  const labels = [...new Set([...whyLabels.slice(0, 1), ...budgetWhy, ...whyLabels.slice(1), ...reasons])];
+  if (n && avg >= 4) labels.push(`우리 평점 ${avg.toFixed(1)}`);
+  else if (r.ext_score >= 4 && r.ext_reviews >= 5) labels.push(`카카오맵 ${r.ext_score.toFixed(1)}`);
+
+  // 이 집에서 오늘 먹을 메뉴 한 가지
+  // 예산이 있으면 그 안에서 가장 든든한(비싼) 식사 메뉴를, 없으면 메뉴판 순서대로
+  let from = orderable;
+  if (ctx.budget) {
+    const mainsIn = affordable.filter(m => m.p >= 5500).sort((a, b) => b.p - a.p);
+    from = mainsIn.length ? mainsIn : [...affordable].sort((a, b) => b.p - a.p);
+  }
+  let item = null;
+  if (best) item = from.find(m => best.re.test(m.n)) || null;
+  if (!item) item = from[0] || (ctx.budget ? null : r._items[0]) || null;
+  return { score: s, reasons: labels.slice(0, 3), best, item };
+}
+
+// 위쪽 문구와 '오늘 당기는 메뉴'는 추천 순위에 오른 가게들의 대표 메뉴를 순서대로 쓴다.
+// (따로 계산하면 문구와 순위가 어긋난다)
+function dishesOfPicks(picks) {
+  const count = new Map();
+  for (const r of state.restaurants) if (r._lunch) for (const d of r._dishes) count.set(d.key, (count.get(d.key) || 0) + 1);
+  const seen = new Set();
+  return picks.filter(r => r._best && !seen.has(r._best.key) && seen.add(r._best.key))
+    .map(r => ({ d: r._best, count: count.get(r._best.key) || 0 }));
+}
+
+// 추천 카드: 같은 종류 음식만 나오지 않도록 섞는다
+function pickTop(count) {
+  const sorted = state.restaurants.filter(r => r._lunch).sort((a, b) => b._score - a._score);
+  const picks = [], used = new Map();
+  for (const limit of [1, 2, 99]) {
+    for (const r of sorted) {
+      if (picks.length >= count) break;
+      if (picks.includes(r)) continue;
+      const k = r._best ? r._best.key : r.category;
+      if ((used.get(k) || 0) >= limit) continue;
+      used.set(k, (used.get(k) || 0) + 1);
+      picks.push(r);
+    }
+  }
+  return picks.sort((a, b) => b._score - a._score);
+}
+
+// ══════════ 그리기 ══════════
+const CAT_ICONS = [
+  [/한식|백반|국밥|찌개|고기|구이/, '🍚'], [/중식|중국|마라/, '🥟'], [/일식|초밥|돈까스|돈가스|라멘/, '🍣'],
+  [/양식|파스타|피자|스테이크/, '🍝'], [/분식|떡볶이|김밥/, '🍢'], [/아시안|베트남|태국|쌀국수|인도/, '🍜'],
+  [/프랜차이즈|패스트|버거|치킨|샌드위치/, '🍔'], [/샐러드|포케/, '🥗'], [/카페|디저트|베이커리|빵/, '☕'], [/편의점|마트/, '🏪'], [/뷔페|구내/, '🍱'],
+];
+const catIcon = cat => (CAT_ICONS.find(([re]) => re.test(cat)) || [, '🍽️'])[1];
+const iconOf = r => (r._best ? r._best.icon : r._dishes[0] ? r._dishes[0].icon : catIcon(r.category));
+
+let introTimer;
+function intro() {
+  document.body.classList.add('intro');
+  clearTimeout(introTimer);
+  introTimer = setTimeout(() => document.body.classList.remove('intro'), 900);
+}
+
+function ratingHtml(r) {
+  if (r.review_count) {
+    const full = Math.round(r.rating_avg);
+    return `<span class="stars">${'★'.repeat(full)}${'☆'.repeat(5 - full)}</span> ${r.rating_avg.toFixed(1)} <span class="none">(${r.review_count})</span>`;
+  }
+  if (r.ext_score) return `<span class="stars">★</span> ${r.ext_score.toFixed(1)} <span class="none">카카오맵 ${r.ext_reviews}</span>`;
+  return '<span class="none">아직 평가 없음</span>';
+}
+const ratingShort = r => (r.review_count ? `★ ${r.rating_avg.toFixed(1)}` : r.ext_score ? `★ ${r.ext_score.toFixed(1)}` : '');
+
+function photoHtml(r, spec) {
+  const ph = `<span class="ph">${iconOf(r)}</span>`;
+  return r.image ? `${ph}<img src="${esc(thumb(r.image, spec))}" data-o="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async" onerror="imgFail(this)">` : ph;
+}
+
+function renderHero() {
+  const ctx = state.ctx || buildContext();
+  const now = new Date();
+  const dateText = `${now.getMonth() + 1}월 ${now.getDate()}일 ${ctx.day.name}`;
+  let weatherText;
+  if (state.weatherState === 'ok') {
+    const w = state.weather;
+    const [, desc, icon] = wmo(w.code);
+    const dust = w.pm10 == null ? '' : ` · 미세먼지 ${w.pm10 > 80 ? '나쁨' : w.pm10 > 30 ? '보통' : '좋음'}`;
+    weatherText = `<span>${icon} ${Math.round(w.temp)}° ${desc} <em>체감 ${Math.round(w.feels)}°${dust}</em></span>`;
+  } else if (state.weatherState === 'noloc') weatherText = '<span>날씨 추천을 받으려면 위치를 설정하세요</span>';
+  else if (state.weatherState === 'error') weatherText = '<span>날씨를 불러오지 못했어요 <button class="link" data-act="reload-weather">다시 시도</button></span>';
+  else weatherText = '<span>날씨 확인 중…</span>';
+  $('#eyebrow').innerHTML = `<span>${dateText}</span>${weatherText}
+    <button class="link" data-act="loc">📍 ${state.loc ? esc(state.loc.name) : '위치 설정'}</button>`;
+  document.body.dataset.mood = state.cond ? state.cond.mood : '';
+
+  const first = (state.picks || [])[0];
+  const topDish = first && first._best;
+  $('#headline').innerHTML = topDish
+    ? `${esc(ctx.phrase)}<br><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark> 어때요?`
+    : first ? `${esc(ctx.phrase)}<br><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark> 어때요?`
+      : '오늘 점심,<br>뭐 먹지?';
+  $('#subline').textContent = [ctx.day.theme, ctx.mood && ctx.mood.reason,
+    ctx.party && ctx.party.label, ctx.budget && `1인 ${budgetLabel(ctx.budget)} 이내`].filter(Boolean).join(' · ');
+  $('#budgets').innerHTML = BUDGETS.map(([v, label]) =>
+    `<button type="button" class="${(state.budget || null) === v ? 'on' : ''}" data-budget="${v ?? ''}">${label}</button>`).join('');
+  $('#parties').innerHTML = PARTIES.map(p =>
+    `<button type="button" class="${(state.party || null) === p.n ? 'on' : ''}" data-party="${p.n ?? ''}">${p.label}</button>`).join('');
+
+  $('#moods').innerHTML = MOODS.map(m =>
+    `<button type="button" class="mood${state.mood === m.key ? ' on' : ''}" data-mood="${m.key}" aria-pressed="${state.mood === m.key}"><span>${m.icon}</span>${m.label}</button>`).join('');
+}
+
+function visibleList() {
+  const tokens = state.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = state.restaurants.filter(r => {
+    if (tokens.some(t => !r._hay.includes(t))) return false;
+    if (state.cats.size && !state.cats.has(r.category)) return false;
+    if (state.dish && !r._dishes.some(d => d.key === state.dish)) return false;
+    for (const t of state.tags) if (!r._tags.has(t)) return false;
+    if (state.maxPrice != null && !(r.price != null && r.price <= state.maxPrice)) return false;
+    if (state.maxWalk != null && !(r._walk != null && r._walk <= state.maxWalk)) return false;
+    if (state.minRating != null && !((r.review_count ? r.rating_avg : r.ext_score || 0) >= state.minRating)) return false;
+    return true;
+  });
+  const last = v => (v == null ? Infinity : v);
+  const rate = r => (r.review_count ? r.rating_avg : r.ext_score || 0);
+  const sorters = {
+    rec: (a, b) => b._score - a._score,
+    rating: (a, b) => rate(b) - rate(a) || b.review_count - a.review_count,
+    reviews: (a, b) => b.review_count - a.review_count || rate(b) - rate(a),
+    walk: (a, b) => last(a._walk) - last(b._walk),
+    price: (a, b) => last(a.price) - last(b.price),
+    name: (a, b) => a._name.localeCompare(b._name, 'ko'),
+  };
+  return list.sort(sorters[state.sort] || sorters.rec);
+}
+
+function chip(label, on, attrs) {
+  return `<button type="button" class="chip${on ? ' on' : ''}" ${attrs} aria-pressed="${on}">${esc(label)}</button>`;
+}
+
+function render() {
+  const ctx = state.ctx = buildContext();
+  for (const r of state.restaurants) {
+    r._walk = walkOf(r);
+    const s = scoreOf(r, ctx);
+    r._score = s.score; r._reasons = s.reasons; r._best = s.best; r._item = s.item;
+  }
+  const picks = state.picks = pickTop(5);
+  renderHero();
+
+  // 오늘 당기는 메뉴 (추천 순위와 같은 순서)
+  $('#dishes').innerHTML = state.restaurants.length
+    ? '<span class="dish-label">오늘 당기는 메뉴</span>' + dishesOfPicks(picks).map(({ d, count }) =>
+      `<button type="button" class="dish${state.dish === d.key ? ' on' : ''}" data-dish="${esc(d.key)}">${d.icon} ${esc(d.key)} <small>${count}</small></button>`).join('')
+    : '';
+
+  // 추천 카드
+  $('#btnShuffle').hidden = state.restaurants.length <= 5;
+  $('#picks').innerHTML = picks.length
+    ? picks.map((r, i) => `
+      <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
+        <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
+        <div class="pick-top"><span class="rank">${i + 1}</span>${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}</div>
+        <div class="pick-body">
+          <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
+          <span class="pick-name">${esc(r._name)}</span>
+          ${r._item ? `<span class="pick-menu">${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
+          ${ctx.party && ctx.party.n > 1 && r._item && r._item.p && !SHARE_ITEM.test(r._item.n) ? `<span class="pick-total">${ctx.party.n === 6 ? '5명' : ctx.party.n === 4 ? '4명' : '2명'} 기준 약 ${won(r._item.p * (ctx.party.n === 6 ? 5 : ctx.party.n))}</span>` : ''}
+          <span class="why">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</span>
+        </div>
+      </article>`).join('')
+    : state.loaded ? '<p class="hint">음식점을 등록하면 날씨·요일·기분에 맞춰 골라 드려요.</p>' : '<div class="skeleton tall"></div>';
+
+  // 필터 칩
+  const catCount = new Map();
+  for (const r of state.restaurants) catCount.set(r.category, (catCount.get(r.category) || 0) + 1);
+  $('#catChips').innerHTML = (state.dish ? chip(`${dishByKey[state.dish].icon} ${state.dish} ✕`, true, 'data-clear-dish') : '')
+    + [...catCount].sort((a, b) => b[1] - a[1]).map(([c, n]) => chip(`${c} ${n}`, state.cats.has(c), `data-cat="${esc(c)}"`)).join('');
+  const present = new Set(state.restaurants.flatMap(r => [...r._tags]));
+  $('#tagChips').innerHTML = [...VOCAB.filter(t => present.has(t)), ...[...present].filter(t => !VOCAB.includes(t)).sort()]
+    .map(t => chip('#' + t, state.tags.has(t), `data-tag="${esc(t)}"`)).join('');
+
+  // 목록
+  const list = visibleList();
+  $('#count').textContent = state.restaurants.length
+    ? (list.length !== state.restaurants.length ? `${list.length} / ${state.restaurants.length}` : `${list.length}`) : '';
+  $('#btnMore').hidden = list.length <= state.limit;
+  $('#btnMore').textContent = `더 보기 (${Math.max(0, list.length - state.limit)}곳 남음)`;
+  if (!state.loaded) {
+    $('#list').innerHTML = '<div class="skeleton"></div>'.repeat(8);
+  } else if (!state.restaurants.length) {
+    $('#list').innerHTML = `<div class="empty"><strong>아직 등록된 음식점이 없어요</strong>
+      오른쪽 위 <b>+ 음식점 추가</b>로 하나씩 넣거나, <b>가져오기</b>로 목록을 한 번에 붙여넣으세요.</div>`;
+  } else if (!list.length) {
+    $('#list').innerHTML = `<div class="empty"><strong>조건에 맞는 음식점이 없어요</strong>
+      <button class="link" data-act="reset">검색 조건 지우기</button></div>`;
+  } else {
+    $('#list').innerHTML = list.slice(0, state.limit).map(r => {
+      const meta = [r._walk != null ? `🚶 ${r._walk}분` : '', r.price != null ? `약 ${won(r.price)}` : '']
+        .filter(Boolean).map(m => `<span>${m}</span>`).join('');
+      return `
+      <article class="card" data-id="${r.id}" tabindex="0" role="button">
+        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._badge ? `<span class="glass badge">${esc(r._badge)}</span>` : ''}</div>
+        <div class="card-body">
+          <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
+          <div class="rating">${ratingHtml(r)}</div>
+          ${r._menus.length ? `<div class="menus">${esc(r._menus.join(', '))}</div>` : ''}
+          ${meta ? `<div class="meta">${meta}</div>` : ''}
+          ${tagsHtml(r, 4)}
+        </div>
+      </article>`;
+    }).join('');
+  }
+}
+
+function tagsHtml(r, max = 99) {
+  const all = [...r._manual.map(t => [t, '']), ...r._auto.map(t => [t, ' auto'])].slice(0, max);
+  if (!all.length) return '';
+  return `<div class="tags">${all.map(([t, cls]) => `<span class="tag${cls}">#${esc(t)}</span>`).join('')}</div>`;
+}
+
+// ══════════ 데이터 ══════════
+async function loadRestaurants() {
+  try {
+    state.restaurants = (await api('GET', '/api/restaurants')).map(decorate);
+  } catch (e) {
+    toast(e.message);
+  }
+  state.loaded = true;
+  intro();
+  render();
+  // 주소 끝에 #r12 처럼 붙이면 그 음식점을 바로 연다 (링크 공유용)
+  const linked = location.hash.match(/^#r(\d+)$/);
+  if (linked && byId(Number(linked[1]))) openDetail(Number(linked[1]));
+}
+
+// ══════════ 상세 / 평가 ══════════
+const byId = id => state.restaurants.find(r => r.id === id);
+const fmtDate = s => {
+  const d = new Date(String(s).replace(' ', 'T') + 'Z');
+  return isNaN(d) ? '' : d.toLocaleDateString('ko-KR');
+};
+let draftRating = 0;
+
+async function openDetail(id) {
+  state.detailId = id;
+  draftRating = 0;
+  renderDetail(null);
+  const dlg = $('#dlgDetail');
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  try {
+    const reviews = await api('GET', `/api/restaurants/${id}/reviews`);
+    if (state.detailId === id) renderDetail(reviews);
+  } catch (e) { toast(e.message); }
+}
+
+function renderDetail(reviews) {
+  const r = byId(state.detailId);
+  if (!r) return $('#dlgDetail').close();
+  const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
+  const naverUrl = 'https://map.naver.com/p/search/' + encodeURIComponent(`${r._name} ${r.address}`.trim());
+  const me = LS.get('nickname', '');
+  const priced = r._items.some(m => m.p);
+  $('#detail').innerHTML = `
+    ${r._photos.length ? `<div class="gallery">${r._photos.map(u => `<img src="${esc(thumb(u, 'C640x480'))}" data-o="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgFail(this)">`).join('')}</div>` : ''}
+    <div class="d-head">
+      <div>
+        <span class="cat">${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
+        <h2>${esc(r._name)}</h2>
+        <div class="rating">${ratingHtml(r)}</div>
+      </div>
+      <button class="btn small" data-close>닫기</button>
+    </div>
+    ${r._reasons.length ? `<div class="why big">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</div>` : ''}
+    <dl class="d-info">
+      ${row('가격', r.price != null ? '1인 약 ' + won(r.price) : '')}
+      ${row('거리', r._walk != null ? `도보 ${r._walk}분${r.walk_min == null ? ' (현재 위치 기준 추정)' : ''}` : '')}
+      ${row('주소', esc(r.address))}
+      ${row('전화', r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '')}
+      ${row('메모', esc(r.memo))}
+      <dt>지도</dt><dd>${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a> · ` : ''}<a href="${esc(naverUrl)}" target="_blank" rel="noopener">네이버 지도</a></dd>
+    </dl>
+    ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
+      <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(0, 14).map(m =>
+        `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
+    ${tagsHtml(r)}
+    ${r.link ? '<p class="hint">사진·메뉴·카카오맵 평점 출처: 카카오맵</p>' : ''}
+    <div class="dlg-actions">
+      <button class="btn small danger" data-act="delete">삭제</button>
+      <button class="btn small" data-act="edit">정보 수정</button>
+    </div>
+    <div class="d-section">
+      <h3>평가 남기기</h3>
+      <form class="review-form" id="formReview">
+        <div class="line">
+          <div class="star-input" role="radiogroup" aria-label="별점">
+            ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= draftRating ? 'on' : ''}" aria-label="${n}점">★</button>`).join('')}
+          </div>
+          <input name="nickname" placeholder="닉네임" maxlength="20" required value="${esc(me)}">
+        </div>
+        <textarea name="comment" rows="2" maxlength="500" placeholder="한 줄 후기 (선택) — 추천 메뉴, 웨이팅, 양 등"></textarea>
+        <div class="dlg-actions"><button class="btn primary">평가 등록</button></div>
+      </form>
+    </div>
+    <div class="d-section">
+      <h3>우리 평가 ${reviews ? reviews.length : ''}</h3>
+      <div id="reviews">${reviews == null ? '<p class="hint">불러오는 중…</p>'
+        : reviews.length ? reviews.map(v => `
+          <div class="review">
+            <div class="review-top">
+              <span><span class="who">${esc(v.nickname)}</span> <span class="rating"><span class="stars">${'★'.repeat(v.rating)}${'☆'.repeat(5 - v.rating)}</span></span></span>
+              <span class="when">${fmtDate(v.created_at)}${v.nickname === me ? ` · <button class="link" data-del-review="${v.id}">삭제</button>` : ''}</span>
+            </div>
+            ${v.comment ? `<p>${esc(v.comment)}</p>` : ''}
+          </div>`).join('')
+        : '<p class="hint">첫 평가를 남겨 주세요.</p>'}</div>
+    </div>`;
+}
+
+async function refreshOne(id) {
+  const fresh = decorate(await api('GET', `/api/restaurants/${id}`));
+  const i = state.restaurants.findIndex(r => r.id === id);
+  if (i >= 0) state.restaurants[i] = fresh; else state.restaurants.push(fresh);
+  render();
+}
+
+$('#detail').addEventListener('click', async e => {
+  const id = state.detailId;
+  const star = e.target.closest('[data-star]');
+  if (star) {
+    draftRating = Number(star.dataset.star);
+    for (const b of $('#detail').querySelectorAll('[data-star]')) b.classList.toggle('on', Number(b.dataset.star) <= draftRating);
+    return;
+  }
+  const del = e.target.closest('[data-del-review]');
+  try {
+    if (del) {
+      if (!confirm('이 평가를 삭제할까요?')) return;
+      await api('DELETE', `/api/reviews/${del.dataset.delReview}`, { nickname: LS.get('nickname', '') });
+      await refreshOne(id);
+      return openDetail(id);
+    }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'edit') { $('#dlgDetail').close(); openEdit(id); }
+    if (act === 'delete') {
+      const r = byId(id);
+      if (!confirm(`'${r.name}'을(를) 삭제할까요? 평가 ${r.review_count}개도 함께 지워집니다.`)) return;
+      await api('DELETE', `/api/restaurants/${id}`);
+      state.restaurants = state.restaurants.filter(x => x.id !== id);
+      $('#dlgDetail').close();
+      render();
+      toast('삭제했습니다.');
+    }
+  } catch (err) { toast(err.message); }
+});
+
+$('#detail').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (e.target.id !== 'formReview') return;
+  const id = state.detailId;
+  const f = new FormData(e.target);
+  const nickname = String(f.get('nickname')).trim();
+  if (!draftRating) return toast('별점을 선택해 주세요.');
+  if (!nickname) return toast('닉네임을 입력해 주세요.');
+  const btn = e.target.querySelector('button.primary');
+  btn.disabled = true;
+  try {
+    await api('POST', `/api/restaurants/${id}/reviews`, { nickname, rating: draftRating, comment: f.get('comment') });
+    LS.set('nickname', nickname);
+    await refreshOne(id);
+    toast('평가를 등록했습니다.');
+    openDetail(id);
+  } catch (err) { toast(err.message); btn.disabled = false; }
+});
+
+// ══════════ 추가 / 수정 ══════════
+function openEdit(id) {
+  state.editId = id ?? null;
+  const r = id != null ? byId(id) : null;
+  const form = $('#formEdit');
+  form.reset();
+  $('#editTitle').textContent = r ? '음식점 정보 수정' : '음식점 추가';
+  if (r) {
+    for (const k of ['name', 'category', 'price', 'walk_min', 'menus', 'address', 'phone', 'lat', 'lng', 'memo']) {
+      form.elements[k].value = r[k] ?? '';
+    }
+  }
+  const manual = r ? r._manual : [];
+  state.editExtraTags = manual.filter(t => !VOCAB.includes(t));
+  $('#editTags').innerHTML = VOCAB.map(t => chip(t, manual.includes(t), `data-edit-tag="${esc(t)}"`)).join('');
+  $('#catList').innerHTML = [...new Set(['한식', '중식', '일식', '양식', '분식', '아시안음식', '프랜차이즈', '샐러드', '카페/디저트', ...state.restaurants.map(x => x.category)])]
+    .map(c => `<option value="${esc(c)}">`).join('');
+  $('#dlgEdit').showModal();
+}
+
+$('#editTags').addEventListener('click', e => {
+  const c = e.target.closest('[data-edit-tag]');
+  if (!c) return;
+  const on = !c.classList.contains('on');
+  c.classList.toggle('on', on);
+  c.setAttribute('aria-pressed', on);
+});
+
+$('#formEdit').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target;
+  const body = Object.fromEntries(new FormData(form));
+  body.tags = [...form.querySelectorAll('[data-edit-tag].on')].map(c => c.dataset.editTag).concat(state.editExtraTags).join(',');
+  const before = state.editId != null ? byId(state.editId) : null;
+  if (before && body.menus !== before.menus) body.menu_json = []; // 메뉴를 직접 고쳤으면 가져온 메뉴판은 비운다
+  const btn = form.querySelector('button[type=submit]');
+  btn.disabled = true;
+  try {
+    const saved = state.editId != null
+      ? await api('PUT', `/api/restaurants/${state.editId}`, body)
+      : await api('POST', '/api/restaurants', body);
+    const fresh = decorate(saved);
+    const i = state.restaurants.findIndex(r => r.id === fresh.id);
+    if (i >= 0) state.restaurants[i] = fresh; else state.restaurants.push(fresh);
+    $('#dlgEdit').close();
+    render();
+    toast('저장했습니다.');
+  } catch (err) { toast(err.message); }
+  btn.disabled = false;
+});
+
+// ══════════ 가져오기 ══════════
+const ALIASES = {
+  name: ['name', 'storename', 'storenm', 'shopname', 'restaurantname', 'placename', 'title', '상호', '상호명', '가게명', '식당명', '식당', '음식점', '음식점명', '매장명', '제휴점명', '제휴식당', '이름'],
+  category: ['category', 'categoryname', 'catename', 'foodtype', 'type', '업종', '카테고리', '분류', '종류'],
+  address: ['address', 'addr', 'roadaddress', 'fulladdress', 'address1', '주소', '도로명주소'],
+  lat: ['lat', 'latitude', 'gpslat', 'y', 'mapy', '위도'],
+  lng: ['lng', 'lon', 'long', 'longitude', 'gpslon', 'x', 'mapx', '경도'],
+  phone: ['phone', 'tel', 'telephone', 'phonenumber', 'telno', '전화', '전화번호', '연락처'],
+  menus: ['menus', 'menu', 'mainmenu', 'menulist', '메뉴', '대표메뉴'],
+  price: ['price', 'avgprice', 'averageprice', '가격', '가격대', '평균가격'],
+  walk_min: ['walk', 'walkmin', 'walkminutes', '도보', '도보분', '도보시간', '거리분'],
+  tags: ['tags', 'tag', '태그'],
+  memo: ['memo', 'note', 'description', 'desc', '메모', '비고', '설명'],
+  image: ['image', 'img', 'photo', 'thumbnail', '사진', '이미지'],
+  link: ['link', 'url', 'homepage', '링크'],
+};
+const PASS_THROUGH = ['photos', 'menu_json', 'ext_score', 'ext_reviews']; // 우리 스크립트가 만든 파일을 붙여넣을 때 그대로 통과
+const normKey = k => String(k).toLowerCase().replace(/[\s_\-()（）.]/g, '');
+const KEY_TO_FIELD = new Map(Object.entries(ALIASES).flatMap(([field, keys]) => keys.map(k => [normKey(k), field])));
+
+function flatten(v) {
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map(x => (x && typeof x === 'object' ? (x.name ?? x.menuName ?? x.title ?? '') : x)).filter(Boolean).join(',');
+  if (typeof v === 'object') return v.name ?? v.title ?? '';
+  return String(v).trim();
+}
+
+function mapObject(obj) {
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (PASS_THROUGH.includes(k)) { out[k] = v; continue; }
+    const field = KEY_TO_FIELD.get(normKey(k));
+    if (field && out[field] === undefined) out[field] = flatten(v);
+  }
+  // 식권대장 결제 내역처럼 가게 정보가 한 단계 안쪽(storeInfo 등)에 들어 있는 경우
+  if (!out.name) {
+    for (const v of Object.values(obj)) {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const inner = mapObject(v);
+      if (inner.name) return { ...inner, price: undefined };
+    }
+  }
+  return out;
+}
+
+// JSON 안 어디에 있든 "이름 있는 객체들의 배열" 중 가장 큰 것을 찾는다
+function findArray(node, best = { items: [] }) {
+  if (Array.isArray(node)) {
+    const mapped = node.filter(x => x && typeof x === 'object' && !Array.isArray(x)).map(mapObject).filter(x => x.name);
+    if (mapped.length > best.items.length) best.items = mapped;
+    node.forEach(x => findArray(x, best));
+  } else if (node && typeof node === 'object') {
+    Object.values(node).forEach(x => findArray(x, best));
+  }
+  return best;
+}
+
+function parseDelimited(text) {
+  const delim = text.includes('\t') ? '\t' : ',';
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === delim) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += ch;
+  }
+  row.push(cell); rows.push(row);
+  return rows.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+}
+
+function parseImport(text) {
+  text = text.trim().replace(/^\uFEFF/, '');
+  if (!text) return [];
+  if (/^[[{]/.test(text)) {
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error('JSON 형식이 올바르지 않습니다. 전체를 빠짐없이 복사했는지 확인해 주세요.'); }
+    return findArray(Array.isArray(data) ? data : [data]).items;
+  }
+  const rows = parseDelimited(text);
+  if (!rows.length) return [];
+  const header = rows[0].map(h => KEY_TO_FIELD.get(normKey(h)));
+  const fields = header.includes('name') ? header : null;
+  const order = ['name', 'category', 'address', 'menus', 'price']; // 제목 줄이 없을 때의 열 순서
+  return (fields ? rows.slice(1) : rows).map(r => {
+    const out = {};
+    r.forEach((v, i) => {
+      const f = fields ? fields[i] : order[i];
+      if (f && v && out[f] === undefined) out[f] = v;
+    });
+    return out;
+  }).filter(x => x.name);
+}
+
+$('#btnPreview').addEventListener('click', () => {
+  const box = $('#importPreview');
+  state.importItems = null;
+  $('#btnDoImport').disabled = true;
+  try {
+    const items = parseImport($('#importText').value);
+    if (!items.length) throw new Error('음식점 이름을 찾지 못했습니다. 첫 줄에 "이름" 열 제목이 있는지 확인해 주세요.');
+    state.importItems = items;
+    const label = { name: '이름', category: '분류', address: '주소', lat: '위도', lng: '경도', phone: '전화', menus: '메뉴', price: '가격', walk_min: '도보', tags: '태그', memo: '메모' };
+    const cols = Object.keys(label).filter(f => items.some(x => x[f]));
+    box.innerHTML = `<p><b>${items.length}곳</b>을 찾았습니다. 앞 ${Math.min(5, items.length)}개 미리보기:</p>
+      <div class="preview"><table><tr>${cols.map(c => `<th>${label[c]}</th>`).join('')}</tr>
+      ${items.slice(0, 5).map(x => `<tr>${cols.map(c => `<td>${esc(x[c] ?? '')}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    $('#btnDoImport').disabled = false;
+  } catch (err) {
+    box.innerHTML = `<p class="preview"><span class="err">${esc(err.message)}</span></p>`;
+  }
+});
+
+$('#btnDoImport').addEventListener('click', async e => {
+  if (!state.importItems) return;
+  e.target.disabled = true;
+  try {
+    const r = await api('POST', '/api/import', { items: state.importItems });
+    toast(`새로 ${r.inserted}곳, 갱신 ${r.updated}곳, 변동 없음 ${r.skipped}곳`);
+    state.importItems = null;
+    $('#importText').value = '';
+    $('#importPreview').innerHTML = '';
+    $('#dlgImport').close();
+    await loadRestaurants();
+  } catch (err) { toast(err.message); e.target.disabled = false; }
+});
+
+// ══════════ 위치 ══════════
+$('#btnGeo').addEventListener('click', async () => {
+  $('#geoMsg').textContent = '현재 위치 확인 중…';
+  try {
+    const loc = await locateByGeo();
+    $('#geoMsg').textContent = '';
+    $('#dlgLoc').close();
+    await setLoc(loc);
+  } catch (err) { $('#geoMsg').textContent = err.message; }
+});
+
+$('#formLoc').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#locQuery').value.trim();
+  const box = $('#locResults');
+  if (!name) return;
+  box.innerHTML = '<p class="hint">찾는 중…</p>';
+  try {
+    const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=6&language=ko&countryCode=KR`);
+    const results = (await res.json()).results || [];
+    box.innerHTML = results.length
+      ? results.map((g, i) => `<button type="button" class="btn" data-loc="${i}">${esc(g.name)} <span class="hint">${esc([g.admin1, g.admin2].filter(Boolean).join(' '))}</span></button>`).join('')
+      : '<p class="hint">결과가 없습니다. 시·구·동 이름으로 다시 찾아보세요.</p>';
+    box.onclick = ev => {
+      const b = ev.target.closest('[data-loc]');
+      if (!b) return;
+      const g = results[Number(b.dataset.loc)];
+      $('#dlgLoc').close();
+      setLoc({ name: g.name, lat: g.latitude, lng: g.longitude, source: 'manual' });
+    };
+  } catch { box.innerHTML = '<p class="hint">지역 검색에 실패했습니다.</p>'; }
+});
+
+// ══════════ 공통 이벤트 ══════════
+function openCard(e) {
+  const card = e.target.closest('[data-id]');
+  if (!card) return;
+  if (e.type === 'keydown') {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+  }
+  openDetail(Number(card.dataset.id));
+}
+for (const sel of ['#list', '#picks']) {
+  $(sel).addEventListener('click', openCard);
+  $(sel).addEventListener('keydown', openCard);
+}
+
+document.addEventListener('click', e => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'loc') { $('#geoMsg').textContent = ''; $('#dlgLoc').showModal(); }
+  if (act === 'reload-weather') loadWeather();
+  if (act === 'reset') resetFilters();
+  if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
+  if (e.target instanceof HTMLDialogElement) e.target.close(); // 바깥(배경) 클릭
+});
+
+const refilter = () => { state.limit = 24; render(); };
+function resetFilters() {
+  state.q = ''; state.cats.clear(); state.tags.clear(); state.dish = null;
+  state.maxPrice = state.maxWalk = state.minRating = null;
+  $('#q').value = ''; $('#fPrice').value = ''; $('#fWalk').value = ''; $('#fRating').value = '';
+  refilter();
+}
+
+$('#moods').addEventListener('click', e => {
+  const b = e.target.closest('[data-mood]');
+  if (!b) return;
+  state.mood = state.mood === b.dataset.mood ? null : b.dataset.mood;
+  LS.set('mood', { key: state.mood, date: todayKey() });
+  state.shuffle = 0;
+  intro();
+  refilter();
+});
+$('#budgets').addEventListener('click', e => {
+  const b = e.target.closest('[data-budget]');
+  if (!b) return;
+  state.budget = b.dataset.budget ? Number(b.dataset.budget) : null;
+  LS.set('budget', state.budget);
+  state.shuffle = 0; intro(); refilter();
+});
+$('#parties').addEventListener('click', e => {
+  const b = e.target.closest('[data-party]');
+  if (!b) return;
+  state.party = b.dataset.party ? Number(b.dataset.party) : null;
+  LS.set('party', { n: state.party, date: todayKey() });
+  state.shuffle = 0; intro(); refilter();
+});
+$('#dishes').addEventListener('click', e => {
+  const b = e.target.closest('[data-dish]');
+  if (!b) return;
+  state.dish = state.dish === b.dataset.dish ? null : b.dataset.dish;
+  refilter();
+  if (state.dish) $('#browse').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('#q').addEventListener('input', e => { state.q = e.target.value; refilter(); });
+const numOrNull = v => (v === '' ? null : Number(v));
+$('#fPrice').addEventListener('change', e => { state.maxPrice = numOrNull(e.target.value); refilter(); });
+$('#fWalk').addEventListener('change', e => { state.maxWalk = numOrNull(e.target.value); refilter(); });
+$('#fRating').addEventListener('change', e => { state.minRating = numOrNull(e.target.value); refilter(); });
+$('#fSort').addEventListener('change', e => { state.sort = e.target.value; refilter(); });
+const toggle = (set, v) => { set.has(v) ? set.delete(v) : set.add(v); refilter(); };
+$('#catChips').addEventListener('click', e => {
+  if (e.target.closest('[data-clear-dish]')) { state.dish = null; return refilter(); }
+  const c = e.target.closest('[data-cat]'); if (c) toggle(state.cats, c.dataset.cat);
+});
+$('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
+$('#btnMore').addEventListener('click', () => { state.limit += 24; render(); });
+$('#btnShuffle').addEventListener('click', () => { state.shuffle++; intro(); render(); });
+$('#btnAdd').addEventListener('click', () => openEdit(null));
+$('#btnImport').addEventListener('click', () => $('#dlgImport').showModal());
+
+// ══════════ 시작 ══════════
+render();
+loadRestaurants();
+(async () => {
+  if (state.loc) {
+    await loadWeather();
+    if (state.loc.source !== 'geo' || state.loc.fixed) return;
+  }
+  // 저장된 위치가 없거나 '현재 위치'였다면 조용히 다시 확인한다
+  try {
+    const loc = await locateByGeo();
+    if (!state.loc || Math.abs(loc.lat - state.loc.lat) > 0.005 || Math.abs(loc.lng - state.loc.lng) > 0.005) await setLoc(loc);
+  } catch {
+    if (!state.loc) loadWeather(); // '위치 설정' 안내 표시
+  }
+})();
