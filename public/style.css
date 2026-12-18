@@ -564,3 +564,5 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.menu-list .side { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 4px; }

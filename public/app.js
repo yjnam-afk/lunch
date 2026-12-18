@@ -185,8 +185,15 @@ function decorate(r) {
   r._items = food.length ? food : items;
   r._menus = r._items.slice(0, 6).map(m => m.n);
 
-  const mainItems = r._items.filter(m => !SIDE_ITEM.test(m.n));
-  if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => SIDE_ITEM.test(m.n))]; // 식사 메뉴를 앞에
+  // 곁들임 표시: 이름으로 알 수 있는 것 + 그 집 식사 메뉴의 절반 값도 안 되는 것(라멘집의 4,900원 미니 덮밥 등)
+  const pricedAsc = r._items.map(m => m.p).filter(Boolean).sort((a, b) => a - b);
+  const p75 = pricedAsc.length >= 4 ? pricedAsc[Math.floor(pricedAsc.length * 0.75)] : 0;
+  for (const m of r._items) {
+    m.side = SIDE_ITEM.test(m.n)
+      || (p75 >= 9000 && m.p > 0 && m.p <= p75 * 0.5 && !/김밥|샌드위치|토스트|버거|주먹밥|샐러드|컵밥|도시락/.test(m.n));
+  }
+  const mainItems = r._items.filter(m => !m.side);
+  if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => m.side)]; // 식사 메뉴를 앞에
   const text = `${r._name} ${(mainItems.length ? mainItems : r._items).map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(text));
   r._manual = splitList(r.tags);
@@ -433,7 +440,7 @@ function scoreOf(r, ctx) {
   const month = new Date().getMonth() + 1;
   const offSeason = month >= 10 || month <= 3 ? /여름|하절기|냉면|냉모밀|콩국수|물회/ : month >= 6 && month <= 8 ? /겨울|동절기/ : null;
   const orderable = r._items.filter(m => !(solo && SHARE_ITEM.test(m.n)) && !(offSeason && /\(.*(여름|겨울|하절기|동절기).*\)/.test(m.n) && offSeason.test(m.n)));
-  { const mainsOnly = orderable.filter(m => !SIDE_ITEM.test(m.n)); if (mainsOnly.length) orderable.splice(0, orderable.length, ...mainsOnly); }
+  { const mainsOnly = orderable.filter(m => !m.side); if (mainsOnly.length) orderable.splice(0, orderable.length, ...mainsOnly); }
   let affordable = orderable;
   if (ctx.budget) {
     const mains = orderable.filter(m => m.p >= 5500);
@@ -791,7 +798,7 @@ function renderDetail(reviews) {
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
       <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(0, 14).map(m =>
-        `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
+        `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}${m.side ? ' <small class="side">곁들임</small>' : ''}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${tagsHtml(r)}
     ${r.link || r.nv_link ? `<p class="hint">${/(ldb|pup-review|naverbooking|myplace)-phinf\.pstatic\.net/.test(r.image) ? '사진·메뉴·리뷰 출처: 네이버 플레이스' : `사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}`}</p>` : ''}
     <div class="dlg-actions">
