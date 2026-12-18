@@ -899,3 +899,26 @@ button.cal-d:active { transform: scale(.94); }
 @keyframes coach-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 5px; } }
 @keyframes coach-ring { to { box-shadow: 0 0 0 14px var(--accent); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .coach, .has-coach #btnLog::after { animation: none; } }
+
+/* ══════════ '여기서 먹었어요' 상자 (정리판) ══════════ */
+.visit-box { display: block; padding: 16px 18px; border-radius: var(--r-md); background: var(--card-2); }
+.vb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 12px; }
+.vb-head strong { font-size: 15px; font-weight: 800; }
+.vb-head span { font-size: 12.5px; color: var(--muted); }
+.vb-head span b { color: var(--accent); font-weight: 800; }
+.vb-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: stretch; }
+.vb-f { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; background: var(--card); border-radius: 14px; padding: 7px 12px; box-shadow: 0 0 0 1px var(--line); }
+.vb-f:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.vb-f > span:first-child { font-size: 11px; font-weight: 700; color: var(--muted); }
+.visit-box .vb-f input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; box-shadow: none; background: transparent; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; border-radius: 0; }
+.vb-won { display: flex; align-items: baseline; gap: 3px; }
+.vb-won i { font-style: normal; font-size: 13px; color: var(--muted); }
+.vb-won input::-webkit-outer-spin-button, .vb-won input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.vb-won input { -moz-appearance: textfield; }
+.vb-row .btn { border-radius: 14px; padding: 0 20px; min-height: 52px; font-weight: 800; }
+.visit-box .btn.primary.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.vb-note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .vb-row { grid-template-columns: 1fr 1fr; }
+  .vb-row .btn { grid-column: 1 / -1; min-height: 46px; }
+}

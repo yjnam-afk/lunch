@@ -1155,17 +1155,27 @@ function visitorsHtml() {
   </div>`;
 }
 
+function visitBtnLabel(id, date) {
+  const vi = visitInfo.get(id), had = !!(vi && vi.dates.has(date)), today = date === todayKey();
+  return { had, text: had ? (today ? '✓ 오늘 기록됨' : `✓ ${shortDate(date)} 기록됨`) : (today ? '오늘 먹었어요' : `${shortDate(date)}에 먹었어요`) };
+}
 function visitBoxHtml(r) {
   const vi = visitInfo.get(r.id);
   const today = todayKey();
-  const went = vi && vi.dates.has(today);
+  const lb = visitBtnLabel(r.id, today);
   const paid = (r._item && r._item.p) || (r._sig && !r._sig.side && r._sig.p) || r.price || '';
-  const mine = vi ? `내 방문 ${vi.count}번 · 마지막 ${shortDate(vi.last)} (${agoText(vi.last)})` : '아직 안 가본 곳';
+  const mine = vi ? `<b>${vi.count}번</b> 왔어요 · 마지막 ${shortDate(vi.last)} (${agoText(vi.last)})` : '아직 안 가본 곳';
   return `<div class="visit-box">
-    <button type="button" class="btn primary${went ? ' on' : ''}" data-act="visit">${went ? '✓ 오늘 다녀옴' : '오늘 여기서 먹었어요'}</button>
-    <label class="hint" style="flex-direction:row;align-items:center;gap:6px;font-weight:500">다른 날 <input type="date" id="visitDate" max="${today}" value="${today}"></label>
-    <label class="hint" style="flex-direction:row;align-items:center;gap:6px;font-weight:500">쓴 금액 <input type="number" id="visitAmt" min="0" step="100" inputmode="numeric" value="${paid}" placeholder="원"></label>
-    <span class="hint">${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
+    <div class="vb-head">
+      <strong>여기서 먹었어요</strong>
+      <span>${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
+    </div>
+    <div class="vb-row">
+      <label class="vb-f"><span>날짜</span><input type="date" id="visitDate" max="${today}" value="${today}"></label>
+      <label class="vb-f"><span>쓴 금액</span><span class="vb-won"><input type="number" id="visitAmt" min="0" step="100" inputmode="numeric" value="${paid}" placeholder="0"><i>원</i></span></label>
+      <button type="button" class="btn primary${lb.had ? ' on' : ''}" data-act="visit" id="visitBtn">${lb.text}</button>
+    </div>
+    <p class="vb-note" id="visitNote">${lb.had ? '다시 누르면 기록이 지워집니다.' : '쓴 금액은 내 기록의 이번 달 식대에서 빠집니다.'}</p>
   </div>`;
 }
 
@@ -1342,6 +1352,14 @@ $('#detail').addEventListener('click', async e => {
   } catch (err) { toast(err.message); }
 });
 
+// 날짜를 바꾸면 그 날 기록이 있는지에 맞춰 버튼 글자를 바꾼다
+$('#detail').addEventListener('change', e => {
+  if (e.target.id !== 'visitDate' || !state.detailId) return;
+  const lb = visitBtnLabel(state.detailId, e.target.value || todayKey());
+  $('#visitBtn').textContent = lb.text;
+  $('#visitBtn').classList.toggle('on', lb.had);
+  $('#visitNote').textContent = lb.had ? '다시 누르면 기록이 지워집니다.' : '쓴 금액은 내 기록의 이번 달 식대에서 빠집니다.';
+});
 $('#detail').addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id !== 'formReview') return;
