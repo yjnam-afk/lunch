@@ -175,30 +175,32 @@ const DISHES = [
   { key: '덮밥', icon: '🍚', re: /덮밥|규동|텐동|카레|커리|오므라이스|오무|솥밥|함박/, attrs: ['든든한', '빠른 식사'] },
   { key: '비빔밥', icon: '🥗', re: /비빔밥|돌솥|쌈밥|보리밥/, attrs: ['가벼운', '한식'] },
   { key: '쌀국수', icon: '🍲', re: /쌀국수|베트남|팟타이|분짜|태국|똠얌|포메인|포베이/, attrs: ['국물', '따뜻한', '면', '해장', '가벼운', '순한'] },
-  { key: '파스타', icon: '🍝', re: /파스타|피자|리조또|스테이크|브런치|이탈리|비스트로|뇨끼/, attrs: ['특별한 날'] },
+  { key: '파스타', icon: '🍝', re: /파스타|피자|리조또|스테이크|브런치|이탈리(?!안\s*비엠티)|비스트로|뇨끼/, attrs: ['특별한 날'] },
   { key: '버거', icon: '🍔', re: /버거|맥도날드|롯데리아|쉐이크쉑|맘스터치|KFC|프랭크/i, attrs: ['빠른 식사', '든든한'] },
   { key: '샐러드', icon: '🥗', re: /샐러드|포케|샐러디|그릭|요거트볼/, attrs: ['가벼운', '시원한'] },
   { key: '분식', icon: '🍢', re: /김밥|떡볶이|분식|순대(?!국)|튀김|라볶이|쫄면/, attrs: ['빠른 식사', '가성비'] },
-  { key: '고기', icon: '🥩', re: /불고기|제육|갈비(?!탕)|삼겹|목살|고기|구이|한우|육회|보쌈|족발|수육|곱창|막창|닭갈비|찜닭/, attrs: ['고기', '든든한', '한식'] },
+  { key: '고기', icon: '🥩', re: /불고기|제육|갈비(?!탕)|삼겹|목살|(?<!물)고기|(?<!생선|고등어|갈치|삼치|임연수|조기|장어|오징어|황태|더덕|새우|가자미|꽁치|굴비|이면수)\s?구이|한우|육회|보쌈|족발|수육|곱창|막창|닭갈비|찜닭/, attrs: ['고기', '든든한', '한식'] },
   { key: '치킨', icon: '🍗', re: /치킨|통닭|닭강정/, attrs: ['고기', '든든한'] },
   { key: '매운 볶음', icon: '🌶️', re: /낙지|쭈꾸미|주꾸미|불닭|아구찜|닭발|오징어볶음|매운|떡볶이|닭갈비/, attrs: ['매콤한', '든든한'] },
   { key: '샌드위치', icon: '🥪', re: /샌드위치|토스트|베이글|써브웨이|서브웨이|핫도그|파니니/, attrs: ['빠른 식사', '가벼운'] },
   { key: '백반', icon: '🍱', re: /백반|정식|정찬|한식뷔페|뷔페|도시락|밥상|집밥|가정식/, attrs: ['든든한', '한식', '가성비', '순한'] },
-  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|(?<!에)스프(?!레)|수프/, attrs: ['따뜻한', '가벼운', '해장', '순한'] },
+  { key: '죽', icon: '🥣', re: /죽(?![가-힣])|본죽|죽집|죽이야기|(스프|수프)(?![가-힣])/, attrs: ['따뜻한', '가벼운', '해장', '순한'] },
   { key: '전', icon: '🥞', re: /파전|빈대떡|부침|전집|막걸리/, attrs: ['비 오는 날'] },
-  { key: '세계 음식', icon: '🌮', re: /타코|부리또|멕시|인도|케밥|쿠바|커리|탄두리/, attrs: ['특별한 날'] },
+  { key: '세계 음식', icon: '🌮', re: /타코|부리또|멕시|인도|케밥|쿠바|탄두리/, attrs: ['특별한 날'] },
 ];
 // 메뉴 이름이 '제육김밥', '불고기버거', '제육덮밥'처럼 음식 형태로 끝나면 그 형태(김밥·버거·덮밥)만 그 메뉴의 종류로 친다.
 // (속재료인 제육·불고기 때문에 김밥집이 '고기' 집으로 잡히지 않게)
 const DISH_FORM = /(김밥|버거|샌드위치|토스트|피자|파스타|샐러드|덮밥|볶음밥|비빔밥|라면|라멘|우동|국수|떡볶이|주먹밥|컵밥|도시락|파니니|베이글|타코|부리또|찌개|국밥|카레|커리|돈까스|돈가스|카츠)(\s*\(.*\))?\s*$/;
 function dishHit(d, name) {
   if (!d.re.test(name)) return false;
+  // '돈까스 정식', '함박스테이크 정식'은 백반이 아니라 그 음식이다
+  if (d.key === '백반' && !/백반|정찬|뷔페|도시락|밥상|집밥|가정식/.test(name) && DISHES.some(x => x !== d && x.re.test(name))) return false;
   const f = name.match(DISH_FORM);
   if (!f || d.re.test(f[1])) return true;
   return !DISHES.some(x => x.re.test(f[1]));
 }
 // 이 집을 "○○ 먹으러 가는 집"이라고 말해도 되는지: 가게 이름에 그 음식이 있거나, 메뉴의 5분의 1 이상이 그 음식일 때만
-const claimable = r => !!(r._best && (r._strength.get(r._best.key) || 0) >= 0.75);
+const claimable = r => !!(r._best && r._primary.has(r._best.key));
 const SOLO_DISHES = ['국밥', '칼국수', '냉면', '짬뽕', '돈까스', '라멘·우동', '덮밥', '비빔밥', '쌀국수', '버거', '샐러드', '분식', '샌드위치', '백반', '죽'];
 const SHARE_DISHES = ['찌개', '중식', '마라', '파스타', '고기', '치킨', '매운 볶음', '전', '초밥', '세계 음식'];
 for (const d of DISHES) {
@@ -223,6 +225,8 @@ function decorate(r) {
   r._badge = head ? head[1] : '';
   r._new = !!r.added_on && daysSince(r.added_on) < NEW_DAYS; // 새로 들어온 지 2주 안
   r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
+  // 식권대장 분류가 틀린 곳 바로잡기: 버거·치킨 가게가 '카페/디저트'로 들어와 있는 경우 (KFC, 바스버거 등)
+  if (/카페|디저트/.test(r.category) && /버거|KFC|맥도날드|롯데리아|버거킹|맘스터치|치킨/i.test(r.name)) r.category = '프랜차이즈';
 
   let items = [];
   try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p, i: m.i || '' })); } catch { /* 형식 오류 */ }
@@ -248,6 +252,17 @@ function decorate(r) {
   const text = `${r._name} ${dishSrc.map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(r._name) || d.re.test(r.category) || dishSrc.some(m => dishHit(d, m.n)));
   const mainsForShare = mainItems.length ? mainItems : r._items;
+  // 이 집의 주력 메뉴: 가게 이름에 있는 음식, 또는 메뉴에서 차지하는 몫이 가장 큰 축에 드는 음식
+  {
+    const share = new Map(r._dishes.map(d => [d.key, mainsForShare.length ? mainsForShare.filter(m => dishHit(d, m.n)).length / mainsForShare.length : 0]));
+    const inName = r._dishes.filter(d => d.re.test(r._name)).map(d => d.key);
+    const top = Math.max(0, ...share.values());
+    r._primary = new Set(r._dishes.filter(d => inName.includes(d.key)
+      || (!mainsForShare.length && d.re.test(r.category))
+      || (share.get(d.key) >= 0.2 && share.get(d.key) >= top * 0.6 && (!inName.length || share.get(d.key) >= 0.4)
+        // 고기·치킨은 여러 요리의 재료 이름으로도 흔하다: 메뉴의 40% 이상일 때만, 고기는 중식·일식·양식 집이 아닐 때만
+        && (!['고기', '치킨'].includes(d.key) || (share.get(d.key) >= 0.4 && !(d.key === '고기' && /중식|일식|양식|아시안/.test(r.category)))))).map(d => d.key));
+  }
   r._strength = new Map(r._dishes.map(d => {
     if (d.re.test(r._name) || !mainsForShare.length) return [d.key, 1];
     const share = mainsForShare.filter(m => dishHit(d, m.n)).length / mainsForShare.length;
@@ -266,6 +281,7 @@ function decorate(r) {
   // 점심 추천 대상인지: 분류가 카페·편의점이거나, 이름이 커피·편의점 체인이거나, 메뉴 절반 넘게가 음료·디저트면 뺀다
   const DRINK = /아메리카노|라떼|커피|에스프레소|카푸치노|마키아또|프라푸치노|콜드 ?브루|스무디|에이드|주스|쥬스|밀크티|프라페|아이스크림|케이크|케익|마카롱|도넛|빙수/;
   r._lunch = !/카페|디저트|편의점|마트|베이커리/.test(r.category)
+    && !/^test[_\s]/i.test(r.name) // 시험용으로 넣은 항목
     && !/스타벅스|커피|coffee|파스쿠찌|투썸|이디야|할리스|폴 ?바셋|공차|빽다방|컴포즈|메가MGC|바나프레소|^CU\b|GS25|세븐일레븐|이마트24/i.test(r.name)
     && !(r._items.length >= 3 && r._items.filter(m => DRINK.test(m.n)).length / r._items.length > 0.5);
   r._hay = [r.name, r.category, r.address, r._items.map(m => m.n).join(' '), [...r._tags].join(' '), r._dishes.map(d => d.key).join(' '), r.memo].join(' ').toLowerCase();
@@ -689,7 +705,11 @@ function scoreOf(r, ctx) {
     return { d, why: a.why, s: a.s > 0 ? a.s * k : a.s, by: { weather: a.by.weather * k, day: a.by.day * k, mood: a.by.mood * k } };
   }).sort((a, b) => b.s - a.s);
   // 메뉴판 귀퉁이에 한두 개 있는 음식은 이 집의 '오늘 메뉴'로 내세우지 않는다 (주력 메뉴가 있을 때)
-  { const strong = scored.filter(x => (r._strength.get(x.d.key) || 1) >= 0.5); if (strong.length) scored.splice(0, scored.length, ...strong); }
+  {
+    const prim = scored.filter(x => r._primary.has(x.d.key));
+    const strong = prim.length ? prim : scored.filter(x => (r._strength.get(x.d.key) || 1) >= 0.5);
+    if (strong.length) scored.splice(0, scored.length, ...strong);
+  }
   if (scored.length) {
     best = scored[0].d; fit = scored[0].by;
     s += scored[0].s + (scored[1] ? scored[1].s * 0.25 : 0);
@@ -832,7 +852,7 @@ const dishPenalty = new Map();
   const now = Date.now();
   for (const t of LS.get('shownDish', [])) {
     const h = (now - t.t) / 3600000;
-    const p = h < 0.5 ? 3 : h < 6 ? 2.2 : h < 30 ? 1.4 : 0;
+    const p = h < 0.5 ? 4.5 : h < 6 ? 3 : h < 30 ? 1.8 : 0; // 방금 추천한 메뉴 종류는 한동안 다시 내세우지 않는다
     if (p) dishPenalty.set(t.k, Math.max(p, dishPenalty.get(t.k) || 0));
   }
 }
@@ -868,13 +888,14 @@ function intro() {
 function ratingHtml(r) {
   if (r.review_count) {
     const full = Math.round(r.rating_avg);
-    return `<span class="stars">${'★'.repeat(full)}${'☆'.repeat(5 - full)}</span> ${r.rating_avg.toFixed(1)} <span class="none">(${r.review_count})</span>`;
+    return `<span class="stars">${'★'.repeat(full)}${'☆'.repeat(5 - full)}</span> ${r.rating_avg.toFixed(1)} <span class="none">우리 평가 ${r.review_count}</span>`;
   }
-  if (r.nv_link && (r.nv_score || nvCount(r))) return `${r.nv_score ? `<span class="stars">★</span> ${r.nv_score.toFixed(2)} ` : ''}<span class="none">네이버 리뷰 ${compact(nvCount(r))}</span>`;
-  if (r.ext_score) return `<span class="stars">★</span> ${r.ext_score.toFixed(1)} <span class="none">카카오맵 ${r.ext_reviews}</span>`;
+  if (r.nv_link && (r.nv_score || nvCount(r))) return `<span class="src">네이버</span>${r.nv_score ? `<span class="stars">★</span> ${r.nv_score.toFixed(2)} ` : ''}<span class="none">리뷰 ${compact(nvCount(r))}</span>`;
+  if (r.ext_score) return `<span class="src">카카오맵</span><span class="stars">★</span> ${r.ext_score.toFixed(1)} <span class="none">리뷰 ${r.ext_reviews}</span>`;
   return '<span class="none">아직 평가 없음</span>';
 }
-const ratingShort = r => (r.review_count ? `★ ${r.rating_avg.toFixed(1)}` : r.nv_score ? `★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `리뷰 ${compact(nvCount(r))}` : r.ext_score ? `★ ${r.ext_score.toFixed(1)}` : '');
+// 어디 평점인지 꼭 밝힌다 (네이버·카카오 숫자를 우리 평가로 착각하지 않게)
+const ratingShort = r => (r.review_count ? `우리 평가 ★ ${r.rating_avg.toFixed(1)}` : r.nv_score ? `네이버 ★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `네이버 리뷰 ${compact(nvCount(r))}` : r.ext_score ? `카카오 ★ ${r.ext_score.toFixed(1)}` : '');
 
 function photoHtml(r, spec) {
   const ph = `<span class="ph">${iconOf(r)}</span>`;
@@ -883,14 +904,15 @@ function photoHtml(r, spec) {
 }
 
 // 처음 열 때는 음식점·날씨·내 기록이 차례로 도착하며 추천이 그때마다 바뀐다.
-// 셋이 다 모일 때까지 헤드라인을 기다리게 해, 문구가 바뀌며 줄 수가 달라지는 일이 없게 한다. (늦어도 2.5초 뒤에는 보여 준다)
+// 셋이 다 모일 때까지 헤드라인을 기다리게 해, 문구가 바뀌며 줄 수가 달라지는 일이 없게 한다. (늦어도 3.5초 뒤에는 보여 준다)
 let heroReady = false, visitsLoaded = false, heroKept = null;
 let syncPending = false; // 식권대장 내역을 새로 받는 중이면 그것까지 기다린다
-setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro(); render(); } } }, 2500);
+let geoPending = false;  // 현재 위치를 다시 확인하는 중이면 그것까지 기다린다
+setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro(); render(); } } }, 3500);
 
 function renderHero() {
   const ctx = state.ctx || buildContext();
-  if (!heroReady && state.loaded && visitsLoaded && !syncPending && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
+  if (!heroReady && state.loaded && visitsLoaded && !syncPending && !geoPending && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
   const now = new Date();
   const ld = lunchDay();
   $('#picksTitle').textContent = `${ld.today ? '오늘' : ctx.day.name}의 추천`;
@@ -1844,7 +1866,8 @@ $('#btnShuffle').addEventListener('click', e => {
   const b = e.currentTarget; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); // 주사위 굴리기
   (state.picks || []).forEach((r, i) => shownPenalty.set(r.id, (shownPenalty.get(r.id) || 0) + (i ? 2 : 3)));
   const top = (state.picks || [])[0];
-  if (top && top._best) dishPenalty.set(top._best.key, (dishPenalty.get(top._best.key) || 0) + 2.5);
+  if (top && top._best) dishPenalty.set(top._best.key, (dishPenalty.get(top._best.key) || 0) + 5); // 방금 1순위였던 메뉴 종류는 크게 뒤로
+  for (const r of (state.picks || []).slice(1)) if (r._best) dishPenalty.set(r._best.key, (dishPenalty.get(r._best.key) || 0) + 1.2); // 함께 나온 종류도 조금 뒤로
   const hl = $('#headline');
   if (hl.dataset.copy) rememberCopy(...JSON.parse(hl.dataset.copy));
   state.shuffle++; intro(); render();
@@ -1939,17 +1962,24 @@ if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그�
 render();
 loadRestaurants().then(loadVisits).then(autoSync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
+// '현재 위치'를 쓰는 기기(주로 휴대폰)는 열 때마다 위치를 다시 확인하고, 달라졌으면 추천이 바뀐다.
+// 그 확인이 끝난 뒤에 헤드라인을 띄워야, 먼저 나온 문구가 곧바로 다른 문구로 바뀌는 일이 없다.
+geoPending = !state.loc || (state.loc.source === 'geo' && !state.loc.fixed);
 (async () => {
-  if (state.loc) {
-    await loadWeather();
-    if (state.loc.source !== 'geo' || state.loc.fixed) return;
-  }
-  // 저장된 위치가 없거나 '현재 위치'였다면 조용히 다시 확인한다
   try {
-    const loc = await locateByGeo();
-    if (!state.loc || Math.abs(loc.lat - state.loc.lat) > 0.005 || Math.abs(loc.lng - state.loc.lng) > 0.005) await setLoc(loc);
-  } catch {
-    if (!state.loc) loadWeather(); // '위치 설정' 안내 표시
+    if (state.loc) {
+      await loadWeather();
+      if (state.loc.source !== 'geo' || state.loc.fixed) return;
+    }
+    // 저장된 위치가 없거나 '현재 위치'였다면 조용히 다시 확인한다
+    try {
+      const loc = await locateByGeo();
+      if (!state.loc || Math.abs(loc.lat - state.loc.lat) > 0.005 || Math.abs(loc.lng - state.loc.lng) > 0.005) await setLoc(loc);
+    } catch {
+      if (!state.loc) await loadWeather(); // '위치 설정' 안내 표시
+    }
+  } finally {
+    if (geoPending) { geoPending = false; render(); }
   }
 })();
 
@@ -2032,10 +2062,12 @@ if (!calm && matchMedia('(hover: hover)').matches) {
 
 // 스크롤: 헤더에 그림자, 목록 카드는 보일 때 떠오른다
 // 내려갈 때 상단 바를 감추고, 올라가면 다시 보인다
+$('#btnTop').addEventListener('click', () => scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }));
 let lastY = scrollY;
 addEventListener('scroll', () => {
   const y = Math.max(0, scrollY), cl = document.body.classList;
   cl.toggle('scrolled', y > 8);
+  $('#btnTop').classList.toggle('show', y > 700); // 한참 내려왔을 때만 '맨 위로' 버튼을 보여 준다
   if (y < 80) cl.remove('nav-hide');
   else if (y > lastY + 6) { if (!cl.contains('has-coach')) cl.add('nav-hide'); }
   else if (y < lastY - 6) cl.remove('nav-hide');
