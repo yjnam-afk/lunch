@@ -397,6 +397,83 @@ function phraseFor(attrs, ctx) {
   return '오늘 점심은';
 }
 
+// ══════════ 히어로 문구 ══════════
+// 윗줄(상황): 날씨×기분 조합 → 기분 → 날씨 → 요일 순으로 가장 구체적인 것을 쓴다. 날마다, '다른 추천'마다 바뀐다.
+const COPY_COMBO = {
+  'cold+hearty': ['추위엔 역시 밥심이죠', '춥고 배고픈 건 못 참지', '체감 {t}°, 속부터 든든하게 채울 시간'],
+  'cold+light': ['춥지만 무겁게 먹긴 싫은 날', '따뜻하되 가볍게, 욕심 많은 점심'],
+  'cold+spicy': ['추위도 스트레스도 맵게 날려 버리기', '체감 {t}°, 매운맛으로 체온 올리기'],
+  'cold+hangover': ['춥고 속 쓰린 날엔 국물이 약', '어제의 나를 뜨끈하게 용서하는 한 끼'],
+  'cold+treat': ['추운 날일수록 맛있는 걸 먹어야죠', '체감 {t}°를 뚫고 갈 만한 한 끼'],
+  'cold+busy': ['춥고 바쁜 날, 가까운 데서 뜨끈하게'],
+  'cold+save': ['춥다고 지갑까지 얼 순 없으니까'],
+  'rain+hearty': ['비 오는 날엔 든든한 게 최고'], 'rain+spicy': ['빗소리엔 얼큰한 게 당기는 법'], 'rain+hangover': ['비 오고 속 쓰린 날의 구원'],
+  'rain+busy': ['우산 쓰고 멀리 갈 시간 없는 날'], 'rain+treat': ['비 오는 날의 작은 사치'],
+  'hot+hearty': ['더워도 밥심은 포기 못 하지'], 'hot+light': ['더운 날엔 가볍고 시원하게'], 'hot+spicy': ['이열치열, 땀 빼고 개운하게'],
+  'hot+hangover': ['덥고 속 쓰린 날엔 시원하게 풀기'], 'hot+busy': ['더운데 줄 서긴 싫은 날'],
+};
+const COPY_MOOD = {
+  hearty: ['오후를 버틸 밥심이 필요한 날', '든든해야 일도 되는 법'],
+  light: ['속은 가볍게, 오후는 가뿐하게', '졸리지 않을 만큼만 먹고 싶은 날'],
+  spicy: ['스트레스는 매운맛으로 태우는 날', '오늘은 땀 좀 흘려야 풀린다'],
+  hangover: ['어제의 나를 용서하는 한 끼', '속이 먼저 살려 달라는 날'],
+  treat: ['오늘은 좀 써도 되는 날', '기분 내는 데 이유는 필요 없지'],
+  busy: ['고민할 시간도 아까운 날', '빨리 먹고 빨리 복귀하는 날'],
+  save: ['지갑은 지키고 배는 채우기', '월급날까지 버티는 한 끼'],
+};
+const COPY_WEATHER = {
+  cold: ['체감 {t}°, 손끝까지 시린 날', '입김 나오는 점심시간', '패딩으로도 안 되는 추위엔'],
+  chilly: ['바람이 제법 찬 오늘', '으슬으슬한 날엔 따뜻한 한 끼'],
+  rain: ['빗소리 들리는 점심', '우산 쓰고 멀리 가긴 싫은 날'],
+  snow: ['눈 오는 날엔 따뜻한 한 끼가 낭만', '창밖은 눈, 식탁엔 김 나는 한 그릇'],
+  hot: ['체감 {t}°, 불 앞에 서기 싫은 날', '땀 식힐 한 끼가 필요한 날'],
+  dust: ['미세먼지 나쁜 날, 멀리 가지 말고'],
+  nice: ['날씨가 아까운 점심', '걷기 좋은 날, 조금 멀리 가도 좋은'],
+};
+const COPY_DAY = [
+  ['주말 출근엔 맛있는 거라도'], ['월요병엔 든든한 한 끼가 약', '한 주의 시작은 밥심으로'], ['화요일은 화끈하게'], ['일주일의 반, 후루룩 넘기기'],
+  ['목요일, 고기로 충전할 타이밍'], ['금요일이니까 조금 특별하게', '한 주 버틴 나에게 주는 점심'], ['주말 출근엔 맛있는 거라도'],
+];
+const COPY_PLAIN = ['오늘 점심, 고민은 여기까지', '뭐 먹을지 정해 드릴게요'];
+// 아랫줄(메뉴): [앞, 뒤] 사이에 메뉴 이름이 들어간다
+const COPY_DISH = {
+  '국밥': [['뜨끈한 ', ' 한 뚝배기'], ['', '에 밥 말 시간']], '찌개': [['보글보글 ', ' 한 냄비'], ['밥도둑 ', ' 어때요?']],
+  '칼국수': [['후루룩 ', ' 한 그릇'], ['김 폴폴 ', ' 어때요?']], '냉면': [['살얼음 동동 ', ''], ['시원하게 ', ' 한 그릇']],
+  '짬뽕': [['얼큰하게 ', ' 한 사발'], ['국물까지 싹 ', '']], '중식': [['오늘은 ', ' 당기는 날'], ['짜장이냐 짬뽕이냐, ', '']],
+  '마라': [['혀끝 얼얼하게 ', ''], ['맵부심 켜고 ', '']], '돈까스': [['바삭하게 ', ' 한 판'], ['겉바속촉 ', '']],
+  '초밥': [['한 점 한 점 ', ''], ['깔끔하게 ', ' 어때요?']], '라멘·우동': [['진한 국물 ', ''], ['면발 탱글한 ', '']],
+  '덮밥': [['한 그릇 뚝딱 ', ''], ['쓱 비벼 ', ' 한 그릇']], '비빔밥': [['쓱쓱 비벼서 ', ''], ['', ' 한 그릇의 균형']],
+  '쌀국수': [['담백하고 뜨끈한 ', ''], ['고수 팍팍 ', '']], '파스타': [['포크 돌돌 ', ''], ['오늘은 ', ' 기분']],
+  '버거': [['한 입 가득 ', ''], ['육즙 가득 ', ' 어때요?']], '샐러드': [['산뜻하게 ', ' 한 접시'], ['가볍게 ', ' 어때요?']],
+  '분식': [['떡볶이엔 튀김, ', ' 한 상'], ['추억의 맛 ', '']], '고기': [['오늘은 ', ' 앞으로'], ['불맛 가득 ', '']],
+  '치킨': [['바삭한 ', ' 어때요?'], ['점심부터 ', '']], '매운 볶음': [['밥 비벼 먹는 ', ''], ['매콤하게 ', ' 한 판']],
+  '샌드위치': [['간단하게 ', ' 하나'], ['한 손에 ', '']], '백반': [['집밥 같은 ', ' 한 상'], ['반찬 푸짐한 ', '']],
+  '죽': [['속 편하게 ', ' 한 그릇'], ['부드럽게 ', '']], '전': [['지글지글 ', ' 한 판'], ['노릇노릇 ', '']],
+  '세계 음식': [['오늘은 색다르게 ', ''], ['멀리 안 가도 ', '']],
+};
+function pickCopy(list, salt) {
+  let h = 7; const key = todayKey() + '|' + state.shuffle + '|' + salt;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return list[h % list.length];
+}
+function heroCopy(dish, ctx) {
+  const c = state.cond, w = state.weather;
+  const wk = !c ? '' : c.snow ? 'snow' : c.rain ? 'rain' : c.hot ? 'hot' : c.cold ? 'cold' : c.chilly ? 'chilly' : c.dust ? 'dust' : c.nice ? 'nice' : '';
+  const mk = ctx.mood && COPY_MOOD[ctx.mood.key] ? ctx.mood.key : '';
+  const fits = { weather: 0, day: 0 };
+  for (const a of (dish && dish.attrs) || []) for (const { w: wt, src } of ctx.weights.get(a) || []) if (src in fits) fits[src] += wt;
+  const comboKey = (wk === 'snow' ? 'cold' : wk) + '+' + mk;
+  let lines;
+  if (mk && COPY_COMBO[comboKey]) lines = COPY_COMBO[comboKey];
+  else if (mk) lines = COPY_MOOD[mk];
+  else if (wk && (fits.weather > 0.5 || wk === 'nice' || wk === 'dust')) lines = COPY_WEATHER[wk]; // 날씨와 상관없는 메뉴엔 날씨 얘기를 하지 않는다
+  else if (fits.day > 0.5) lines = COPY_DAY[dayIndex()];
+  else lines = COPY_PLAIN;
+  const kicker = pickCopy(lines, 'k').replace('{t}', w ? Math.round(w.feels) : '');
+  const [pre, post] = pickCopy((dish && COPY_DISH[dish.key]) || [['오늘은 ', ' 어때요?']], 'd');
+  return { kicker, pre, post };
+}
+
 function attrScore(attrs, ctx) {
   let s = 0;
   const why = [];
@@ -631,10 +708,12 @@ function renderHero() {
 
   const first = (state.picks || [])[0];
   const topDish = first && first._best;
-  $('#headline').innerHTML = topDish
-    ? `${esc(phraseFor(topDish.attrs, ctx))}<br><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark> 어때요?`
-    : first ? `오늘 점심은<br><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark> 어때요?`
-      : '오늘 점심,<br>뭐 먹지?';
+  if (topDish) {
+    const copy = heroCopy(topDish, ctx);
+    $('#headline').innerHTML = `<span class="kicker">${esc(copy.kicker)}</span>${esc(copy.pre)}<span class="hd"><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark></span>${esc(copy.post)}`;
+  } else if (first) {
+    $('#headline').innerHTML = `<span class="kicker">${esc(pickCopy(COPY_PLAIN, 'k'))}</span>오늘은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
+  } else $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?';
   $('#subline').innerHTML = [
     `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
     ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason)}</span>`,
