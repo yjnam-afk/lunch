@@ -997,3 +997,12 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 .to-top.show { opacity: 1; transform: none; pointer-events: auto; }
 .to-top:hover { transform: translateY(-3px); }
 .to-top:active { transform: scale(.92); }
+/* 헤드라인 낱말 등장: 낱말을 따로 떼어 놓는 상자(inline-block)와 이동·회전을 쓰지 않는다.
+   아이폰 사파리에서 낱말마다 줄이 바뀌었다가 돌아오는 문제가 있어, 글자 흐름은 그대로 두고 흐림·투명도만 바꾼다. */
+.headline .w { display: inline; }
+.headline .hd.w { display: inline-block; }
+.intro .headline .w { animation-name: wordfade; }
+@keyframes wordfade { from { opacity: 0; filter: blur(6px); } }
+/* 아이폰 사파리: 줄 균형 맞추기를 끈다 (등장 중에 줄바꿈 위치가 흔들리지 않게) */
+@supports (-webkit-touch-callout: none) { .headline { text-wrap: wrap; } }
+.headline { word-break: keep-all; }

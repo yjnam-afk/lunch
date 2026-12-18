@@ -690,10 +690,11 @@ function scoreOf(r, ctx) {
   const n = r.review_count, avg = r.rating_avg ?? 0;
   const nv = naverPoint(r);
   let s;
-  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 0.9;
+  const ours = n * 3; // 우리 평가 1건은 네이버 점수 3건만큼 친다: 두 명만 남겨도 우리 평가가 절반을 넘는다
+  if (nv != null) s = 3.5 + ((nv * 4 + avg * ours) / (4 + ours) - 3.5) * 0.9;
   else {
     const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
-    s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw) - 0.4;
+    s = (3.5 * 3 + avg * ours + (r.ext_score || 0) * kw) / (3 + ours + kw) - 0.4;
   }
 
   // 2) 오늘 상황과 이 집 메뉴가 얼마나 맞는지
@@ -785,7 +786,7 @@ function scoreOf(r, ctx) {
   const whyLabels = [...new Set(why.map(x => x.label))];
   const budgetWhy = reasons.filter(x => x.startsWith('예산'));
   const labels = [...new Set([...prio.slice(-1), ...whyLabels.slice(0, 1), ...budgetWhy, ...whyLabels.slice(1), ...reasons])];
-  if (n && avg >= 4) labels.push(`우리 평점 ${avg.toFixed(1)}`);
+  if (n && avg >= 4) labels.unshift(`우리 평가 ★${avg.toFixed(1)} · ${n}명`);
   else if (nv != null && nv >= 4) labels.push(r.nv_score ? `네이버 ★${r.nv_score.toFixed(2)}` : `네이버 리뷰 ${compact(nvCount(r))}`);
   else if (nv == null && r.ext_score >= 4 && r.ext_reviews >= 5) labels.push(`카카오맵 ${r.ext_score.toFixed(1)}`);
 
@@ -895,7 +896,7 @@ function ratingHtml(r) {
   return '<span class="none">아직 평가 없음</span>';
 }
 // 어디 평점인지 꼭 밝힌다 (네이버·카카오 숫자를 우리 평가로 착각하지 않게)
-const ratingShort = r => (r.review_count ? `우리 평가 ★ ${r.rating_avg.toFixed(1)}` : r.nv_score ? `네이버 ★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `네이버 리뷰 ${compact(nvCount(r))}` : r.ext_score ? `카카오 ★ ${r.ext_score.toFixed(1)}` : '');
+const ratingShort = r => (r.review_count ? `우리 평가 ★ ${r.rating_avg.toFixed(1)} · ${r.review_count}명` : r.nv_score ? `네이버 ★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `네이버 리뷰 ${compact(nvCount(r))}` : r.ext_score ? `카카오 ★ ${r.ext_score.toFixed(1)}` : '');
 
 function photoHtml(r, spec) {
   const ph = `<span class="ph">${iconOf(r)}</span>`;
@@ -909,6 +910,21 @@ let heroReady = false, visitsLoaded = false, heroKept = null;
 let syncPending = false; // 식권대장 내역을 새로 받는 중이면 그것까지 기다린다
 let geoPending = false;  // 현재 위치를 다시 확인하는 중이면 그것까지 기다린다
 setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro(); render(); } } }, 3500);
+
+// 글꼴은 글자 묶음별로 필요할 때 내려받는다. 새 헤드라인의 글자가 아직 안 왔으면 기본 글꼴(폭이 다름)로 먼저 그려져
+// 줄바꿈 위치가 달랐다가 돌아온다. 그 글자들의 글꼴이 올 때까지(최대 0.8초) 헤드라인을 감춰 두었다가 한 번에 보여 준다.
+function holdForFont(el) {
+  if (!document.fonts || !document.fonts.load || !document.fonts.check) return;
+  const text = el.textContent, spec = '850 36px "Pretendard Variable"';
+  if (el.dataset.ft === text) return; // 같은 문구를 다시 그릴 때는 건드리지 않는다
+  el.dataset.ft = text;
+  let ready = false;
+  try { ready = document.fonts.check(spec, text); } catch { ready = true; }
+  if (ready) return;
+  el.style.visibility = 'hidden';
+  const show = () => { if (el.dataset.ft === text && el.style.visibility) { el.style.visibility = ''; intro(); } };
+  Promise.race([document.fonts.load(spec, text), new Promise(r => setTimeout(r, 800))]).then(show, show);
+}
 
 function renderHero() {
   const ctx = state.ctx || buildContext();
@@ -941,7 +957,10 @@ function renderHero() {
     const words = t => esc(t).split(/(\s+)/).map(x => (x.trim() ? `<span class="w" style="--i:${wi++}">${x}</span>` : x)).join('');
     const kick = words(copy.kicker), pre = words(copy.pre);
     $('#headline').dataset.copy = JSON.stringify([copy.raw, copy.pair]);
-    $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark></span>${words(copy.post)}`;
+    // 메뉴 이름 바로 뒤에 붙는 글자(조사·쉼표: '찌개가', '국밥,')는 메뉴와 한 덩어리로 묶어 그 사이에서 줄이 바뀌지 않게 한다
+    const stuck = copy.post.match(/^\S*/)[0], rest = copy.post.slice(stuck.length);
+    $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark>${esc(stuck)}</span>${words(rest)}`;
+    holdForFont($('#headline'));
   } else if (first) {
     $('#headline').innerHTML = `<span class="kicker">${esc(ld.today ? pickCopy(COPY_PLAIN, 'k') : pickCopy(COPY_PLAIN, 'k').replace(/오늘/g, ctx.day.name))}</span>${ld.today ? '오늘' : ctx.day.name}은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
   } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '<span class="kicker">오늘 점심, 고민은 여기까지</span>오늘 점심, 뭐 먹지?'; }
