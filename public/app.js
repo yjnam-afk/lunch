@@ -1231,9 +1231,11 @@ function monthInfo(ym) {
   const sk = LS.get('sikdae', null);
   const live = ym === today.slice(0, 7) && sk && sk.balance != null && sk.nickname === myName(false);
   const paid = live ? state.visits.reduce((t, v) => t + (v.sikdae && v.visited_on.startsWith(ym) ? v.amount || 0 : 0), 0) : 0;
-  const set = live ? null : state.budgets[ym], base = live ? sk.balance + paid : set != null ? set : (work + leave) * DAILY;
+  const locked = !!(sk && sk.nickname === myName(false)); // 식권대장으로 로그인했으면 식대를 직접 고치지 않는다
+  const future = ym > today.slice(0, 7);
+  const set = live || (locked && future) ? null : state.budgets[ym], base = live ? sk.balance + paid : set != null ? set : (work + leave) * DAILY;
   const budget = Math.max(0, base - leave * DAILY);
-  return { y, m, cells, work, leave, kinds, left, used, set, live, base, hold: base - budget, budget, remain: budget - used };
+  return { y, m, cells, work, leave, kinds, left, used, set, live, locked, future, base, hold: base - budget, budget, remain: budget - used };
 }
 // 상단 버튼: 닉네임과 이번 달 남은 식대
 function updateLogBtn() {
@@ -1281,8 +1283,8 @@ function renderLog() {
       ${sikdaeNote()}
       <dl class="ledger">
         <div><dt>받은 식대</dt>
- <dd>${mi.live ? won(mi.base) : `<button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button>`}</dd>
-          <small>${mi.live ? '식권대장 기준' : mi.set != null ? '직접 입력' : `평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원`}</small></div>
+ <dd>${mi.locked ? won(mi.base) : `<button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button>`}</dd>
+          <small>${mi.live ? '식권대장 기준' : mi.locked && mi.future ? `예상 · 평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원` : mi.set != null ? '직접 입력' : `평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원`}</small></div>
         <div class="l-used"><dt>쓴 금액</dt><dd>${won(mi.used)}</dd><small>식사 ${list.length}번</small></div>
         <div class="l-hold"><dt>남겨야 하는 돈</dt><dd>${won(mi.hold)}</dd>
           <small>${mi.leave ? OFF_KINDS.filter(k => mi.kinds[k]).map(k => `${k} ${mi.kinds[k]}`).join(' · ') + '일' : '연차·외근·출장 없음'}</small></div>
