@@ -1062,25 +1062,23 @@ function renderMine() {
   // 모두의 단골집: 우리가 다 합쳐 두 번 이상 간 곳, 많이 간 순서로 5곳 (여러 명이 간 곳 먼저)
   const all = state.restaurants.filter(r => r.visit_count >= 2)
     .sort((a, b) => b.visit_count - a.visit_count || (b.visitor_count || 0) - (a.visitor_count || 0) || a._name.localeCompare(b._name));
-  const allShown = state.allAll ? all : all.slice(0, MINE_TOP);
+  const allShown = all.slice(0, MINE_TOP); // 딱 5곳만: 펼쳐서 길게 늘어놓지 않는다
   const everyone = all.length ? `
     <div class="mine-head all"><h3>모두의 단골집</h3><span class="mine-sub">우리가 가장 많이 간 곳</span></div>
     <div class="regulars">${allShown.map(r =>
-      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}${
-      all.length > MINE_TOP ? `<button type="button" class="regular more" data-act="all-more">${state.allAll ? '접기' : `더 보기 +${all.length - MINE_TOP}`}</button>` : ''}</div>` : '';
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
   if (!ranked.length) {
     $('#mine').innerHTML = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
     return;
   }
   // 단골집: 두 번 이상 간 곳만(없으면 가 본 곳), 많이 간 순서로 5곳. 나머지는 '더 보기'를 눌러야 펼친다.
   const twice = ranked.filter(x => x.v.count >= 2), often = twice.length ? twice : ranked;
-  const shown = state.mineAll ? often : often.slice(0, MINE_TOP);
+  const shown = often.slice(0, MINE_TOP); // 딱 5곳만. 전체는 '내 기록'에서 본다
   $('#mine').innerHTML = `
     <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
     <div class="regulars">${shown.map(({ r, v }) =>
-      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}${
-      often.length > MINE_TOP ? `<button type="button" class="regular more" data-act="mine-more">${state.mineAll ? '접기' : `더 보기 +${often.length - MINE_TOP}`}</button>` : ''}</div>${everyone}`;
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
 }
 
 // 검색·필터 중에는 이 부분만 다시 그린다 (추천 카드는 그대로 두어 깜빡이지 않게)
@@ -1271,13 +1269,12 @@ function visitorsHtml() {
   for (const v of list) { if (!by.has(v.nickname)) by.set(v.nickname, []); by.get(v.nickname).push(v.visited_on); }
   const people = [...by].sort((a, b) => (b[0] === me) - (a[0] === me) || (a[1][0] < b[1][0] ? 1 : a[1][0] > b[1][0] ? -1 : b[1].length - a[1].length));
   const SHOW = 5, DAYS = 4; // 날짜는 휴대폰에서도 한 줄에 들어가는 만큼만
-  const row = ([name, days], i) => `<li class="${name === me ? 'me' : ''}"${i >= SHOW ? ' hidden' : ''}>
+  const row = ([name, days]) => `<li class="${name === me ? 'me' : ''}">
       <div class="went-top"><b>${esc(name)}</b>${name === me ? '<em>나</em>' : ''}<span class="went-n">${days.length}번</span><span class="went-last">마지막 ${agoText(days[0])}</span></div>
       <div class="went-days">${days.slice(0, DAYS).map(d => `<i>${day(d)}</i>`).join('')}</div></li>`;
   return `<div class="d-section">
-    <h3>다녀온 기록<small class="went-sum"><b>${people.length}</b>명 · <b>${list.length}</b>번</small></h3>
-    <ul class="went">${people.map(row).join('')}</ul>
-    ${people.length > SHOW ? `<button type="button" class="went-more" data-act="went-more">${people.length - SHOW}명 더 보기</button>` : ''}
+    <h3>다녀온 기록<small class="went-sum"><b>${people.length}</b>명 · <b>${list.length}</b>번${people.length > SHOW ? ` · 최근 ${SHOW}명` : ''}</small></h3>
+    <ul class="went">${people.slice(0, SHOW).map(row).join('')}</ul>
     ${auto}
   </div>`;
 }
@@ -1838,8 +1835,6 @@ document.addEventListener('click', e => {
   if (act === 'log') openLog();
   if (act === 'sikdae') openSikdae();
   if (act === 'logout') logout();
-  if (act === 'mine-more') { state.mineAll = !state.mineAll; renderMine(); }
-  if (act === 'all-more') { state.allAll = !state.allAll; renderMine(); }
   if (act === 'nick-only') { $('#dlgSikdae').close(); if (myName(true)) { closeCoach(); loadVisits().then(openLog); } }
   if (act === 'reload-weather') loadWeather();
   if (act === 'reset') resetFilters();
@@ -2155,11 +2150,3 @@ new MutationObserver(() => {
 
 // 식권 사용 시간 안내는 1분마다 새로 쓴다
 setInterval(() => { const el = document.getElementById('vch'); if (el) el.innerHTML = voucherHtml(); }, 60000);
-
-// 다녀온 기록: 나머지 사람 펼치기
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-act="went-more"]');
-  if (!b) return;
-  b.previousElementSibling.querySelectorAll('li[hidden]').forEach(li => { li.hidden = false; });
-  b.remove();
-});
