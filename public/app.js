@@ -1178,7 +1178,7 @@ function visitBoxHtml(r) {
   const mine = vi ? `<b>${vi.count}번</b> 왔어요 · 마지막 ${shortDate(vi.last)} (${agoText(vi.last)})` : '아직 안 가본 곳';
   return `<div class="visit-box">
     <div class="vb-head">
-      <strong>여기서 먹었어요</strong>
+      <strong>${sikdaeOn() ? '내 방문 기록' : '여기서 먹었어요'}</strong>
       <span>${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
     </div>
     ${sikdaeOn() ? '<p class="vb-note">식사 기록은 식권대장 결제 내역에서 자동으로 들어옵니다.</p>' : ''}
