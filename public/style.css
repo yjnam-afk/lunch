@@ -960,3 +960,15 @@ button.cal-d:active { transform: scale(.94); }
 @keyframes moodpop { 0% { transform: scale(.8); } 30% { transform: scale(1.22) rotate(-5deg); } 55% { transform: scale(.95) rotate(4deg); } 78% { transform: scale(1.07) rotate(-2deg); } 100% { transform: none; } }
 @keyframes moodspin { 0% { transform: scale(.5) rotate(-40deg); } 45% { transform: scale(1.7) rotate(20deg); } 100% { transform: none; } }
 .log-stats.two { grid-template-columns: 1fr 1fr; }
+/* 헤드라인 자리는 미리 잡아 둔다: 추천 문구로 바뀔 때 아래 화면이 위아래로 움직이지 않게 (윗줄 + 큰 글씨 두 줄) */
+.headline { min-height: calc(2.12em + 36px); }
+@media (min-width: 821px) { .headline { min-height: calc(1.06em + 54px); } }
+/* 상단(히어로)을 낮춰 추천 카드가 첫 화면에 들어오게 한다 */
+@media (min-width: 821px) {
+  .hero { padding: 24px 0 18px; }
+  .headline { font-size: clamp(34px, 4.6vw, 58px); margin: 14px 0 8px; }
+  .headline .kicker { font-size: clamp(18px, 2vw, 24px); margin-bottom: .3em; }
+  .mood-block { margin-top: 14px; gap: 8px; }
+  .mood { padding: 8px 15px 8px 11px; font-size: 14px; }
+  .opt-row { margin-top: 12px; }
+}

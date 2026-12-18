@@ -64,7 +64,17 @@ async function apiCall(method, url, body) {
 // ══════════ 상태 ══════════
 const params = new URLSearchParams(location.search);
 const paramLoc = (params.get('loc') || '').split(',').map(Number);
-const dayIndex = () => (params.has('day') ? Number(params.get('day')) % 7 : new Date().getDay());
+// 점심을 먹을 날: 식권대장은 주말·공휴일에 쓰지 않으므로, 그런 날에는 다음 근무일 점심을 추천한다
+function lunchDay() {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0);
+  for (let i = 0; i < 14; i++, d.setDate(d.getDate() + 1)) {
+    const key = d.toLocaleDateString('sv-SE');
+    if (d.getDay() !== 0 && d.getDay() !== 6 && !HOLIDAYS.has(key)) return { date: d, key, today: i === 0 };
+  }
+  return { date: new Date(), key: todayKey(), today: true };
+}
+const dayIndex = () => (params.has('day') ? Number(params.get('day')) % 7 : lunchDay().date.getDay());
 const savedMood = LS.get('mood', null);
 // 기본값: 1인 예산 1만원, 인원 3~4명 (한 번 바꾸면 다음에 들어와도 마지막 선택을 그대로 기억)
 const DEFAULT_BUDGET = 10000, DEFAULT_PARTY = 4;
@@ -174,10 +184,21 @@ const DISHES = [
   { key: '매운 볶음', icon: '🌶️', re: /낙지|쭈꾸미|주꾸미|불닭|아구찜|닭발|오징어볶음|매운|떡볶이|닭갈비/, attrs: ['매콤한', '든든한'] },
   { key: '샌드위치', icon: '🥪', re: /샌드위치|토스트|베이글|써브웨이|서브웨이|핫도그|파니니/, attrs: ['빠른 식사', '가벼운'] },
   { key: '백반', icon: '🍱', re: /백반|정식|정찬|한식뷔페|뷔페|도시락|밥상|집밥|가정식/, attrs: ['든든한', '한식', '가성비', '순한'] },
-  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|스프|수프/, attrs: ['따뜻한', '가벼운', '해장', '순한'] },
+  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|(?<!에)스프(?!레)|수프/, attrs: ['따뜻한', '가벼운', '해장', '순한'] },
   { key: '전', icon: '🥞', re: /파전|빈대떡|부침|전집|막걸리/, attrs: ['비 오는 날'] },
   { key: '세계 음식', icon: '🌮', re: /타코|부리또|멕시|인도|케밥|쿠바|커리|탄두리/, attrs: ['특별한 날'] },
 ];
+// 메뉴 이름이 '제육김밥', '불고기버거', '제육덮밥'처럼 음식 형태로 끝나면 그 형태(김밥·버거·덮밥)만 그 메뉴의 종류로 친다.
+// (속재료인 제육·불고기 때문에 김밥집이 '고기' 집으로 잡히지 않게)
+const DISH_FORM = /(김밥|버거|샌드위치|토스트|피자|파스타|샐러드|덮밥|볶음밥|비빔밥|라면|라멘|우동|국수|떡볶이|주먹밥|컵밥|도시락|파니니|베이글|타코|부리또|찌개|국밥|카레|커리|돈까스|돈가스|카츠)(\s*\(.*\))?\s*$/;
+function dishHit(d, name) {
+  if (!d.re.test(name)) return false;
+  const f = name.match(DISH_FORM);
+  if (!f || d.re.test(f[1])) return true;
+  return !DISHES.some(x => x.re.test(f[1]));
+}
+// 이 집을 "○○ 먹으러 가는 집"이라고 말해도 되는지: 가게 이름에 그 음식이 있거나, 메뉴의 5분의 1 이상이 그 음식일 때만
+const claimable = r => !!(r._best && (r._strength.get(r._best.key) || 0) >= 0.75);
 const SOLO_DISHES = ['국밥', '칼국수', '냉면', '짬뽕', '돈까스', '라멘·우동', '덮밥', '비빔밥', '쌀국수', '버거', '샐러드', '분식', '샌드위치', '백반', '죽'];
 const SHARE_DISHES = ['찌개', '중식', '마라', '파스타', '고기', '치킨', '매운 볶음', '전', '초밥', '세계 음식'];
 for (const d of DISHES) {
@@ -223,13 +244,15 @@ function decorate(r) {
   // 대표 메뉴: 가게 이름에 들어 있는 음식(○○국밥집의 국밥)이 있으면 그것, 없으면 메뉴판 맨 앞의 식사 메뉴
   const nameDish = DISHES.filter(d => d.re.test(r._name));
   r._sig = (mainItems.length ? mainItems : r._items).find(m => nameDish.some(d => d.re.test(m.n))) || r._items[0] || null;
-  const text = `${r._name} ${(mainItems.length ? mainItems : r._items).map(m => m.n).join(' ')} ${r.category}`;
-  r._dishes = DISHES.filter(d => d.re.test(text));
+  const dishSrc = mainItems.length ? mainItems : r._items;
+  const text = `${r._name} ${dishSrc.map(m => m.n).join(' ')} ${r.category}`;
+  r._dishes = DISHES.filter(d => d.re.test(r._name) || d.re.test(r.category) || dishSrc.some(m => dishHit(d, m.n)));
   const mainsForShare = mainItems.length ? mainItems : r._items;
   r._strength = new Map(r._dishes.map(d => {
-    if (d.re.test(r._name) || (mainsForShare[0] && d.re.test(mainsForShare[0].n)) || !mainsForShare.length) return [d.key, 1];
-    const share = mainsForShare.filter(m => d.re.test(m.n)).length / mainsForShare.length;
-    return [d.key, Math.max(0.3, Math.min(1, 0.3 + share * 2.3))];
+    if (d.re.test(r._name) || !mainsForShare.length) return [d.key, 1];
+    const share = mainsForShare.filter(m => dishHit(d, m.n)).length / mainsForShare.length;
+    // 메뉴판 맨 앞에 있다는 것만으로 그 집의 주력이라고 보지 않는다 (조금만 더 쳐 준다)
+    return [d.key, Math.max(dishHit(d, mainsForShare[0].n) ? 0.6 : 0.3, Math.min(1, 0.3 + share * 2.3))];
   }));
   r._manual = splitList(r.tags);
   const attrs = new Set(r._dishes.flatMap(d => d.attrs));
@@ -240,7 +263,11 @@ function decorate(r) {
   r._auto = [...attrs].filter(t => !r._manual.includes(t) && !HIDDEN_ATTRS.has(t));
   r._tags = new Set([...r._manual, ...r._auto]);
   r._photos = String(r.photos || r.image || '').split(/\s+/).filter(Boolean);
-  r._lunch = !/카페|디저트|편의점|마트|베이커리/.test(r.category); // 점심 추천 대상인지
+  // 점심 추천 대상인지: 분류가 카페·편의점이거나, 이름이 커피·편의점 체인이거나, 메뉴 절반 넘게가 음료·디저트면 뺀다
+  const DRINK = /아메리카노|라떼|커피|에스프레소|카푸치노|마키아또|프라푸치노|콜드 ?브루|스무디|에이드|주스|쥬스|밀크티|프라페|아이스크림|케이크|케익|마카롱|도넛|빙수/;
+  r._lunch = !/카페|디저트|편의점|마트|베이커리/.test(r.category)
+    && !/스타벅스|커피|coffee|파스쿠찌|투썸|이디야|할리스|폴 ?바셋|공차|빽다방|컴포즈|메가MGC|바나프레소|^CU\b|GS25|세븐일레븐|이마트24/i.test(r.name)
+    && !(r._items.length >= 3 && r._items.filter(m => DRINK.test(m.n)).length / r._items.length > 0.5);
   r._hay = [r.name, r.category, r.address, r._items.map(m => m.n).join(' '), [...r._tags].join(' '), r._dishes.map(d => d.key).join(' '), r.memo].join(' ').toLowerCase();
   return r;
 }
@@ -288,7 +315,7 @@ async function loadWeather() {
   const p = `latitude=${loc.lat}&longitude=${loc.lng}`;
   try {
     const [w, air] = await Promise.all([
-      json(`https://api.open-meteo.com/v1/forecast?${p}&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&timezone=auto`),
+      json(`https://api.open-meteo.com/v1/forecast?${p}&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,apparent_temperature_max,precipitation_sum&forecast_days=14&timezone=auto`),
       json(`https://air-quality-api.open-meteo.com/v1/air-quality?${p}&current=pm10,pm2_5`).catch(() => null),
     ]);
     state.weather = {
@@ -298,6 +325,12 @@ async function loadWeather() {
       code: w.current.weather_code,
       pm10: air?.current?.pm10 ?? null,
       pm25: air?.current?.pm2_5 ?? null,
+    };
+    // 주말·공휴일에는 다음 근무일 점심을 추천하므로 그날 예보(낮 최고 기준)를 쓴다
+    const ld = lunchDay(), di = ld.today || !w.daily ? -1 : w.daily.time.indexOf(ld.key);
+    if (di >= 0) state.weather = {
+      temp: w.daily.temperature_2m_max[di], feels: w.daily.apparent_temperature_max[di],
+      precip: (w.daily.precipitation_sum[di] ?? 0) / 8, code: w.daily.weather_code[di], pm10: null, pm25: null, forecast: true,
     };
     state.cond = analyze(state.weather);
     state.weatherState = 'ok';
@@ -398,6 +431,7 @@ function buildContext() {
     if (ctx.mood.noPrice) ctx.noPrice = true;
   }
   ctx.party = PARTIES.find(p => p.n === state.party && p.n != null) || null;
+  src = 'party'; // 인원 때문에 붙은 점수를 '기분에 맞음'으로 세지 않는다
   if (ctx.party) for (const [attr, w] of Object.entries(ctx.party.w)) add(attr, w, w > 0 ? ctx.party.reason : null);
   ctx.budget = state.budget || null;
   ctx.pref = state.pref;
@@ -490,7 +524,7 @@ const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}�
 const isWeekend = () => [0, 6].includes(new Date().getDay()) || HOLIDAYS.has(todayKey()); // 식권은 주말·공휴일에는 쓰지 않는다
 function voucherHtml() {
   const m = nowMin();
-  if (isWeekend()) return '<span class="vch off">오늘은 식권대장 안 써요</span>'; // 주말·공휴일: 이유(주말·공휴일)는 적지 않고 안 쓰는 날이라는 것만 알린다
+  if (isWeekend()) return ''; // 주말·공휴일에는 다음 근무일 점심을 추천하므로 오늘 식권 시간 안내는 하지 않는다
   if (m < OPEN_MIN) return `<span class="vch">식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
   if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
   return '<span class="vch off">오늘 식권 시간 끝 <em>11시~3시</em></span>';
@@ -569,7 +603,7 @@ function heroCopy(dish, ctx) {
   const weatherOk = wk && (fits.weather > 0.5 || wk === 'nice' || wk === 'dust'); // 날씨와 상관없는 메뉴엔 날씨 얘기를 하지 않는다
   if (mk) { add(COPY_COMBO[(wk === 'snow' ? 'cold' : wk) + '+' + mk], 3); add(COPY_MOOD[mk], 2); }
   if (weatherOk) add(COPY_WEATHER[wk], mk ? 1 : 3);
-  if (fits.day > 0.5) add(COPY_DAY[dayIndex()], 2);
+  if (fits.day > 0.5 && !mk) add(COPY_DAY[dayIndex()], 2); // 기분을 골랐으면 요일 문구는 뺀다 ('가볍게'를 골랐는데 '든든한 한 끼'가 나오지 않게)
   if (ctx.party) add(COPY_PARTY[ctx.party.n]);
   if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
   const slot = timeSlot();
@@ -595,7 +629,9 @@ function heroCopy(dish, ctx) {
   // 조사는 메뉴 이름의 받침에 맞춘다: {이}→이/가, {은}→은/는, {을}→을/를
   const dk = dish ? dish.key : '', last = dk.charCodeAt(dk.length - 1), batchim = last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 > 0;
   const josa = t => t.replace(/\{(이|은|을)\}/g, (_, j) => (batchim ? j : { 이: '가', 은: '는', 을: '를' }[j]));
-  return { kicker, pre: josa(pre), post: josa(post), raw, pair: [pre, post] };
+  // 다음 근무일 점심을 추천할 때는 '오늘' 대신 그 요일로 말한다
+  const day = t => (lunchDay().today ? t : t.replace(/오늘/g, ctx.day.name));
+  return { kicker: day(kicker), pre: day(josa(pre)), post: day(josa(post)), raw, pair: [pre, post] };
 }
 function rememberCopy(...items) {
   for (const x of items) { const k = JSON.stringify(x); if (!usedCopy.includes(k)) usedCopy.push(k); }
@@ -606,7 +642,7 @@ function rememberCopy(...items) {
 function attrScore(attrs, ctx) {
   let s = 0;
   const why = [];
-  const by = { weather: 0, day: 0, mood: 0 };
+  const by = { weather: 0, day: 0, mood: 0, party: 0 };
   for (const a of attrs) for (const { w, label, src } of ctx.weights.get(a) || []) {
     s += w; by[src] += w;
     if (w > 0 && label) why.push({ w, label });
@@ -652,6 +688,8 @@ function scoreOf(r, ctx) {
     // 주력이 아닌 메뉴는 좋은 점수를 그만큼 깎는다
     return { d, why: a.why, s: a.s > 0 ? a.s * k : a.s, by: { weather: a.by.weather * k, day: a.by.day * k, mood: a.by.mood * k } };
   }).sort((a, b) => b.s - a.s);
+  // 메뉴판 귀퉁이에 한두 개 있는 음식은 이 집의 '오늘 메뉴'로 내세우지 않는다 (주력 메뉴가 있을 때)
+  { const strong = scored.filter(x => (r._strength.get(x.d.key) || 1) >= 0.5); if (strong.length) scored.splice(0, scored.length, ...strong); }
   if (scored.length) {
     best = scored[0].d; fit = scored[0].by;
     s += scored[0].s + (scored[1] ? scored[1].s * 0.25 : 0);
@@ -739,7 +777,7 @@ function scoreOf(r, ctx) {
     from = mainsIn.length ? mainsIn : [...affordable].sort((a, b) => b.p - a.p);
   }
   let item = null;
-  if (best) item = from.find(m => best.re.test(m.n)) || null;
+  if (best) item = from.find(m => dishHit(best, m.n)) || from.find(m => best.re.test(m.n)) || null;
   if (!item) item = from[0] || (ctx.budget ? null : r._items[0]) || null;
   return { score: s, reasons: labels.slice(0, 3), best, item, fit, inBudget: !ctx.budget || budgetWhy.length > 0 };
 }
@@ -752,17 +790,22 @@ function pickTop(count) {
   const floor = pool[0]._score - 7; // 너무 안 맞는 집은 어떤 관점으로도 뽑지 않는다
   const picks = [], kinds = new Set();
   const kindOf = r => (r._best ? r._best.key : r.category);
-  const take = (role, value, ok = () => true) => {
+  const take = (role, value, ok = () => true, anyScore = false) => {
     if (picks.length >= count) return;
     let best = null, bestV = -Infinity;
     for (const r of pool) {
-      if (picks.includes(r) || r._score < floor || !ok(r)) continue;
+      if (picks.includes(r) || (!anyScore && r._score < floor) || !ok(r)) continue;
       const v = value(r) - (kinds.has(kindOf(r)) ? 2.5 : 0); // 같은 종류 음식은 피한다
       if (v > bestV) { best = r; bestV = v; }
     }
     if (best) { best._role = role; picks.push(best); kinds.add(kindOf(best)); }
   };
-  take('오늘의 1순위', r => r._score);
+  // 1순위는 헤드라인에 "○○ 어때요"로 나가므로, 그 음식이 정말 주력인 집에서만 고른다 (없으면 전체에서)
+  // 기분을 골랐으면 1순위는 반드시 그 기분에 맞는 집이어야 한다 (날씨·요일보다 기분이 먼저)
+  const topRole = `${lunchDay().today ? '오늘' : ctx.day.name}의 1순위`;
+  if (ctx.mood) take(topRole, r => r._score + r._fit.mood, r => claimable(r) && r._fit.mood > 0.8, true); // 날씨 때문에 점수가 낮아도 기분이 먼저
+  if (!picks.length) take(topRole, r => r._score, claimable);
+  if (!picks.length) take(topRole, r => r._score);
   if (ctx.phrase !== '오늘 점심은') take('날씨 맞춤', r => r._score + r._fit.weather * 1.5, r => r._fit.weather > 0.8);
   if (ctx.mood && MOOD_ADVERB[ctx.mood.key]) take('기분 맞춤', r => r._score + r._fit.mood * 1.5, r => r._fit.mood > 0.8);
   else take(ctx.day.name + ' 테마', r => r._score + r._fit.day * 2, r => r._fit.day > 0.5);
@@ -848,13 +891,15 @@ function renderHero() {
   const ctx = state.ctx || buildContext();
   if (!heroReady && state.loaded && visitsLoaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
   const now = new Date();
-  const dateText = `${now.getMonth() + 1}월 ${now.getDate()}일 ${ctx.day.name}`;
+  const ld = lunchDay();
+  $('#picksTitle').textContent = `${ld.today ? '오늘' : ctx.day.name}의 추천`;
+  const dateText = `${ld.today ? '' : '다음 근무일 · '}${ld.date.getMonth() + 1}월 ${ld.date.getDate()}일 ${ctx.day.name}`;
   let weatherText;
   if (state.weatherState === 'ok') {
     const w = state.weather;
     const [, desc, icon] = wmo(w.code);
     const dust = w.pm10 != null && w.pm10 > 80 ? ' · 미세먼지 나쁨' : ''; // 나쁠 때만 알린다
-    weatherText = `<span>${icon} ${Math.round(w.temp)}° ${desc} <em>체감 ${Math.round(w.feels)}°${dust}</em></span>`;
+    weatherText = `<span>${icon} ${Math.round(w.temp)}° ${desc} <em>${w.forecast ? '예보 · ' : ''}체감 ${Math.round(w.feels)}°${dust}</em></span>`;
   } else if (state.weatherState === 'noloc') weatherText = '<span>날씨 추천을 받으려면 위치를 설정하세요</span>';
   else if (state.weatherState === 'error') weatherText = '<span>날씨를 불러오지 못했어요 <button class="link" data-act="reload-weather">다시 시도</button></span>';
   else weatherText = '<span>날씨 확인 중…</span>';
@@ -863,7 +908,7 @@ function renderHero() {
   document.body.dataset.mood = state.cond ? state.cond.mood : '';
 
   const first = heroReady ? (state.picks || [])[0] : null;
-  const topDish = first && first._best;
+  const topDish = first && claimable(first) && first._best; // 주력이 아닌 음식 이름을 헤드라인에 걸지 않는다
   if (topDish) {
     const copy = heroCopy(topDish, ctx);
     let wi = 0;
@@ -872,8 +917,8 @@ function renderHero() {
     $('#headline').dataset.copy = JSON.stringify([copy.raw, copy.pair]);
     $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark></span>${words(copy.post)}`;
   } else if (first) {
-    $('#headline').innerHTML = `<span class="kicker">${esc(pickCopy(COPY_PLAIN, 'k'))}</span>오늘은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
-  } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?'; }
+    $('#headline').innerHTML = `<span class="kicker">${esc(ld.today ? pickCopy(COPY_PLAIN, 'k') : pickCopy(COPY_PLAIN, 'k').replace(/오늘/g, ctx.day.name))}</span>${ld.today ? '오늘' : ctx.day.name}은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
+  } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '<span class="kicker">오늘 점심, 고민은 여기까지</span>오늘 점심, 뭐 먹지?'; }
   $('#subline').innerHTML = [
     `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
     ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason || ctx.mood.label)}</span>`,
@@ -951,7 +996,7 @@ function render() {
           <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
           ${r._sig ? `<span class="pick-menu"><span class="sig-chip">대표</span>${esc(r._sig.n)}${r._sig.p ? ` <b>${won(r._sig.p)}</b>` : ''}</span>` : ''}
-          ${r._item && (!r._sig || r._item.n !== r._sig.n) ? `<span class="pick-menu"><span class="sig-chip today">오늘 추천</span>${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
+          ${r._item && (!r._sig || r._item.n !== r._sig.n) ? `<span class="pick-menu"><span class="sig-chip today">${lunchDay().today ? '오늘' : state.ctx.day.name[0] + '요일'} 추천</span>${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
           ${ctx.party && ctx.party.n > 1 && r._item && r._item.p && !SHARE_ITEM.test(r._item.n) ? `<span class="pick-total">${ctx.party.n === 6 ? '5명' : ctx.party.n === 4 ? '4명' : '2명'} 기준 약 ${won(r._item.p * (ctx.party.n === 6 ? 5 : ctx.party.n))}</span>` : ''}
           <span class="why">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</span>
         </div>
