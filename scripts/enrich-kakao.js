@@ -122,6 +122,8 @@ function toUpdate(r, match, panel) {
   const unique = [...new Set(photos)].slice(0, 6);
   const items = ((panel.menu && panel.menu.menus && panel.menu.menus.items) || [])
     .filter(m => m && m.name).map(m => ({ n: String(m.name).trim(), p: Number(m.price) || null }));
+  // 메뉴 대부분에 가격이 없고 한두 개만 적혀 있으면 오래된 값일 가능성이 높아 가격을 쓰지 않는다
+  if (items.length >= 6 && items.filter(m => m.p).length <= 2) items.forEach(m => { m.p = null; });
   const prices = items.map(m => m.p).filter(p => p >= 3000 && p <= 40000).sort((a, b) => a - b);
   const score = panel.kakaomap_review && panel.kakaomap_review.score_set;
   const out = {
