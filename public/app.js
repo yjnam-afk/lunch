@@ -331,7 +331,8 @@ const budgetLabel = b => (BUDGETS.find(x => x[0] === b) || [b, won(b)])[1];
 // 지금 상황(날씨·요일·기분)을 "속성별 가중치"로 바꾼다
 function buildContext() {
   const weights = new Map(); // 속성 → [{ w, label }]
-  const add = (attr, w, label) => { if (!weights.has(attr)) weights.set(attr, []); weights.get(attr).push({ w, label }); };
+  let src = 'weather'; // 이 가중치가 어디서 왔는지 (헤드라인 문구를 고를 때 쓴다)
+  const add = (attr, w, label) => { if (!weights.has(attr)) weights.set(attr, []); weights.get(attr).push({ w, label, src }); };
   const ctx = { weights, free: 6, rate: 0.12, cheap: false, random: 1, noPrice: false, phrase: '오늘 점심은', day: DAYS[dayIndex()], mood: moodByKey[state.mood] || null };
   const c = state.cond;
 
@@ -352,7 +353,9 @@ function buildContext() {
     if (c.dust) { ctx.free = Math.min(ctx.free, 4); ctx.rate = Math.max(ctx.rate, 0.22); if (!c.rain && !c.snow && !c.cold && !c.hot) ctx.phrase = '미세먼지 나쁜 날엔'; }
     if (c.nice) { ctx.free = 10; ctx.rate = 0.08; ctx.phrase = '날씨 좋은 날엔'; }
   }
+  src = 'day';
   for (const [attr, w] of Object.entries(ctx.day.w)) add(attr, w, ctx.day.theme);
+  src = 'mood';
   if (ctx.mood) {
     for (const [attr, w] of Object.entries(ctx.mood.w)) add(attr, w, ctx.mood.reason || null);
     if (ctx.mood.near) ctx.rate *= ctx.mood.near;
@@ -371,6 +374,18 @@ function buildContext() {
     if (r) for (const d of r._dishes) ctx.eaten.set(d.key, (ctx.eaten.get(d.key) || 0) + info.count);
   }
   return ctx;
+}
+
+// 헤드라인 앞머리: 이 메뉴가 뽑힌 가장 큰 이유에 맞춘다 (날씨와 상관없는 메뉴에 '추운 날엔'을 붙이지 않는다)
+const MOOD_PHRASE = { hearty: '든든하게 먹고 싶은 날엔', light: '가볍게 먹고 싶은 날엔', spicy: '스트레스 받는 날엔', hangover: '속 풀고 싶은 날엔', treat: '기분 내고 싶은 날엔', busy: '바쁜 날엔', save: '아끼고 싶은 날엔' };
+function phraseFor(attrs, ctx) {
+  const sum = { weather: 0, day: 0, mood: 0 };
+  for (const a of attrs || []) for (const { w, src } of ctx.weights.get(a) || []) sum[src] += w;
+  const top = Object.entries(sum).sort((a, b) => b[1] - a[1])[0];
+  if (top[1] <= 0.5) return '오늘 점심은';
+  if (top[0] === 'weather') return ctx.phrase;
+  if (top[0] === 'mood' && ctx.mood) return MOOD_PHRASE[ctx.mood.key] || '오늘 점심은';
+  return ctx.day.name + '엔';
 }
 
 function attrScore(attrs, ctx) {
@@ -572,8 +587,8 @@ function renderHero() {
   const first = (state.picks || [])[0];
   const topDish = first && first._best;
   $('#headline').innerHTML = topDish
-    ? `${esc(ctx.phrase)}<br><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark> 어때요?`
-    : first ? `${esc(ctx.phrase)}<br><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark> 어때요?`
+    ? `${esc(phraseFor(topDish.attrs, ctx))}<br><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark> 어때요?`
+    : first ? `오늘 점심은<br><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark> 어때요?`
       : '오늘 점심,<br>뭐 먹지?';
   $('#subline').innerHTML = [
     `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
