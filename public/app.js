@@ -265,6 +265,8 @@ function decorate(r) {
         // 고기·치킨은 여러 요리의 재료 이름으로도 흔하다: 메뉴의 40% 이상일 때만, 고기는 중식·일식·양식 집이 아닐 때만
         && (!['고기', '치킨'].includes(d.key) || (share.get(d.key) >= 0.4 && !(d.key === '고기' && /중식|일식|양식|아시안/.test(r.category)))))).map(d => d.key));
   }
+  // 메뉴만으로 주력을 가릴 수 없으면 분류가 말하는 음식(중식집의 중식)까지만 인정한다
+  if (!r._primary.size) for (const d of r._dishes) if (d.re.test(r.category)) r._primary.add(d.key);
   r._strength = new Map(r._dishes.map(d => {
     if (d.re.test(r._name) || !mainsForShare.length) return [d.key, 1];
     const share = mainsForShare.filter(m => dishHit(d, m.n)).length / mainsForShare.length;
@@ -879,7 +881,8 @@ const CAT_ICONS = [
   [/프랜차이즈|패스트|버거|치킨|샌드위치/, '🍔'], [/샐러드|포케/, '🥗'], [/카페|디저트|베이커리|빵/, '☕'], [/편의점|마트/, '🏪'], [/뷔페|구내/, '🍱'],
 ];
 const catIcon = cat => (CAT_ICONS.find(([re]) => re.test(cat)) || [, '🍽️'])[1];
-const iconOf = r => (r._best ? r._best.icon : r._dishes[0] ? r._dishes[0].icon : /스타벅스|커피|카페|투썸|이디야|폴바셋|할리스|빽다방|메가MGC|컴포즈/i.test(r.name) ? '☕' : catIcon(r.category));
+// 그 집의 주력 음식일 때만 음식 아이콘을 쓴다. 주력을 가릴 수 없는 집은 짐작하지 않고 분류(한식·일식…) 아이콘으로
+const iconOf = r => (claimable(r) ? r._best.icon : r._primary.size ? r._dishes.find(d => r._primary.has(d.key)).icon : /스타벅스|커피|카페|투썸|이디야|폴바셋|할리스|빽다방|메가MGC|컴포즈/i.test(r.name) ? '☕' : catIcon(r.category));
 
 let introTimer;
 function intro() {
@@ -1040,7 +1043,7 @@ function render() {
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
         <div class="pick-top"><span class="rank">${i + 1}</span><span class="role">${esc(r._role || '')}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
         <div class="pick-body">
-          <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
+          <span class="pick-cat">${claimable(r) ? `${r._best.icon} ${esc(r._best.key)} · ` : `${catIcon(r.category)} `}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
           ${r._sig ? `<span class="pick-menu"><span class="sig-chip">대표</span>${esc(r._sig.n)}${r._sig.p ? ` <b>${won(r._sig.p)}</b>` : ''}</span>` : ''}
           ${r._item && (!r._sig || r._item.n !== r._sig.n) ? `<span class="pick-menu"><span class="sig-chip today">${lunchDay().today ? '오늘' : state.ctx.day.name[0] + '요일'} 추천</span>${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
