@@ -1864,6 +1864,7 @@ $('#log').addEventListener('click', async e => {
 });
 
 // ══════════ 시작 ══════════
+if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그인'으로 보여 준다
 render();
 loadRestaurants().then(loadVisits).then(autoSync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
