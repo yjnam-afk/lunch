@@ -401,16 +401,6 @@ function scoreOf(r, ctx) {
   return { score: s, reasons: labels.slice(0, 3), best, item };
 }
 
-// 위쪽 문구와 '오늘 당기는 메뉴'는 추천 순위에 오른 가게들의 대표 메뉴를 순서대로 쓴다.
-// (따로 계산하면 문구와 순위가 어긋난다)
-function dishesOfPicks(picks) {
-  const count = new Map();
-  for (const r of state.restaurants) if (r._lunch) for (const d of r._dishes) count.set(d.key, (count.get(d.key) || 0) + 1);
-  const seen = new Set();
-  return picks.filter(r => r._best && !seen.has(r._best.key) && seen.add(r._best.key))
-    .map(r => ({ d: r._best, count: count.get(r._best.key) || 0 }));
-}
-
 // 추천 카드: 같은 종류 음식만 나오지 않도록 섞는다
 function pickTop(count) {
   const sorted = state.restaurants.filter(r => r._lunch).sort((a, b) => b._score - a._score);
@@ -531,12 +521,6 @@ function render() {
   }
   const picks = state.picks = pickTop(5);
   renderHero();
-
-  // 오늘 당기는 메뉴 (추천 순위와 같은 순서)
-  $('#dishes').innerHTML = state.restaurants.length
-    ? '<span class="dish-label">오늘 당기는 메뉴</span>' + dishesOfPicks(picks).map(({ d, count }) =>
-      `<button type="button" class="dish${state.dish === d.key ? ' on' : ''}" data-dish="${esc(d.key)}">${d.icon} ${esc(d.key)} <small>${count}</small></button>`).join('')
-    : '';
 
   // 추천 카드
   $('#btnShuffle').hidden = state.restaurants.length <= 5;
@@ -1030,13 +1014,6 @@ $('#parties').addEventListener('click', e => {
   state.party = b.dataset.party ? Number(b.dataset.party) : null;
   LS.set('party', { n: state.party, date: todayKey() });
   state.shuffle = 0; intro(); refilter();
-});
-$('#dishes').addEventListener('click', e => {
-  const b = e.target.closest('[data-dish]');
-  if (!b) return;
-  state.dish = state.dish === b.dataset.dish ? null : b.dataset.dish;
-  refilter();
-  if (state.dish) $('#browse').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 $('#q').addEventListener('input', e => { state.q = e.target.value; refilter(); });
 const numOrNull = v => (v === '' ? null : Number(v));
