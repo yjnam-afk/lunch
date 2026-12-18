@@ -377,24 +377,29 @@ function buildContext() {
 }
 
 // 헤드라인 앞머리: 이 메뉴가 뽑힌 가장 큰 이유에 맞춘다 (날씨와 상관없는 메뉴에 '추운 날엔'을 붙이지 않는다)
-const MOOD_PHRASE = { hearty: '든든하게 먹고 싶은 날엔', light: '가볍게 먹고 싶은 날엔', spicy: '스트레스 받는 날엔', hangover: '속 풀고 싶은 날엔', treat: '기분 내고 싶은 날엔', busy: '바쁜 날엔', save: '아끼고 싶은 날엔' };
+const MOOD_ADVERB = { hearty: '든든하게', light: '가볍게', spicy: '매콤하게', hangover: '속 편하게', treat: '기분 내서', busy: '빠르게', save: '알뜰하게' };
 function phraseFor(attrs, ctx) {
+  const weather = ctx.phrase !== '오늘 점심은';
+  // 기분을 골랐으면 날씨와 기분을 함께 말한다: "추운 날, 든든하게"
+  const adv = ctx.mood && MOOD_ADVERB[ctx.mood.key];
+  if (adv) return weather ? `${ctx.phrase.replace(/엔$/, '')}, ${adv}` : `오늘은 ${adv}`;
   const sum = { weather: 0, day: 0, mood: 0 };
   for (const a of attrs || []) for (const { w, src } of ctx.weights.get(a) || []) sum[src] += w;
-  const top = Object.entries(sum).sort((a, b) => b[1] - a[1])[0];
-  if (top[1] <= 0.5) return '오늘 점심은';
-  if (top[0] === 'weather') return ctx.phrase;
-  if (top[0] === 'mood' && ctx.mood) return MOOD_PHRASE[ctx.mood.key] || '오늘 점심은';
-  return ctx.day.name + '엔';
+  if (weather && sum.weather > 0.5) return ctx.phrase;
+  if (sum.day > 0.5) return ctx.day.name + '엔';
+  return '오늘 점심은';
 }
 
 function attrScore(attrs, ctx) {
   let s = 0;
   const why = [];
-  for (const a of attrs) for (const { w, label } of ctx.weights.get(a) || []) {
-    s += w;
+  const by = { weather: 0, day: 0, mood: 0 };
+  for (const a of attrs) for (const { w, label, src } of ctx.weights.get(a) || []) {
+    s += w; by[src] += w;
     if (w > 0 && label) why.push({ w, label });
   }
+  // 날씨와 기분에 둘 다 맞는 메뉴를 한쪽만 맞는 메뉴보다 앞세운다
+  if (ctx.mood && by.mood > 0) s += by.weather > 0 ? 1.6 : by.weather < 0 ? -1 : 0;
   return { s, why };
 }
 
@@ -711,7 +716,7 @@ function renderList() {
     $('#list').innerHTML = '<div class="skeleton"></div>'.repeat(8);
   } else if (!state.restaurants.length) {
     $('#list').innerHTML = `<div class="empty"><strong>아직 등록된 음식점이 없어요</strong>
-      오른쪽 위 <b>+ 음식점 추가</b>로 하나씩 넣거나, <b>가져오기</b>로 목록을 한 번에 붙여넣으세요.</div>`;
+      식권대장 목록을 가져오면 여기에 나타납니다.</div>`;
   } else if (!list.length) {
     $('#list').innerHTML = `<div class="empty"><strong>조건에 맞는 음식점이 없어요</strong>
       <button class="link" data-act="reset">검색 조건 지우기</button></div>`;
@@ -1306,8 +1311,6 @@ $('#log').addEventListener('click', async e => {
     }
   } catch (err) { toast(err.message); }
 });
-$('#btnAdd').addEventListener('click', () => openEdit(null));
-$('#btnImport').addEventListener('click', () => $('#dlgImport').showModal());
 
 // ══════════ 시작 ══════════
 render();

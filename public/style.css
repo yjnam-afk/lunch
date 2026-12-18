@@ -544,7 +544,6 @@ textarea { resize: vertical; }
   .top h1 small { display: none; }
   .top-actions .btn { padding: 8px 12px; font-size: 13px; }
   .top h1 { font-size: 16px; }
-  #btnImport { display: none; }
   .top-inner { gap: 8px; }
 
   dialog {
@@ -585,13 +584,16 @@ textarea { resize: vertical; }
 .more-menus li b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .82; }
 .card .menus { font-size: 14px; }
 
-/* 로고: 말풍선의 ? 가 ! 로 바뀐다 */
-.brand { display: flex; align-items: center; gap: 10px; }
-.logo { position: relative; display: block; height: 50px; aspect-ratio: 376 / 150; margin: -4px 0 0 -6px; }
-.logo img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.logo .e { opacity: 0; animation: logo-flip 6s ease-in-out infinite; }
-.logo .q { animation: logo-flip-q 6s ease-in-out infinite; }
-@keyframes logo-flip { 0%, 52% { opacity: 0; } 60%, 92% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes logo-flip-q { 0%, 52% { opacity: 1; } 60%, 92% { opacity: 0; } 100% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .logo img { animation: none !important; } }
+/* 로고: 원본 GIF의 30프레임을 가로로 이어 붙인 그림을 한 칸씩 넘긴다 (배경 투명) */
+/* 로고 그림 위쪽은 말풍선이라, 옆 딱지는 아래쪽 글자(워드마크) 높이에 맞춘다 */
+.brand { display: flex; align-items: flex-end; gap: 10px; }
+.brand small { margin-bottom: 4px; }
+.logo {
+  display: block; height: 50px; aspect-ratio: 376 / 150; margin: -4px 0 0 -6px;
+  background: url(logo-sprite.png) 0 0 / 3000% 100% no-repeat;
+  animation: logo-play 3s steps(30) infinite;
+}
+/* 30칸 중 k번째 칸의 위치는 k/29 → 30번 뛰어 30/29까지 가면 마지막 칸에서 끝난다 */
+@keyframes logo-play { from { background-position: 0 0; } to { background-position: calc(100% * 30 / 29) 0; } }
+@media (prefers-color-scheme: dark) { .logo { background-image: url(logo-sprite-dark.png); } }
 @media (max-width: 640px) { .logo { height: 38px; } }
