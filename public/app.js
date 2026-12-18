@@ -1249,7 +1249,9 @@ function renderDetail(reviews) {
 // 다녀온 기록: 누가 언제 갔는지 (평가처럼 모두에게 보인다)
 function visitorsHtml() {
   const list = state.visitors;
-  if (!list || !list.length) return '';
+  if (!list) return '';
+  const auto = sikdaeOn() ? '<p class="went-auto">내 식사는 식권대장 결제 내역에서 자동으로 들어와요</p>' : '';
+  if (!list.length) return auto && `<div class="d-section"><h3>다녀온 기록</h3><div class="went-empty">아직 다녀온 사람이 없어요</div>${auto}</div>`;
   // 한 사람당 한 줄로 묶는다: 몇 번 왔는지 · 마지막으로 온 날 · 최근 날짜 몇 개
   const me = myName(false), week = ['일', '월', '화', '수', '목', '금', '토'];
   const day = d => `${shortDate(d)} ${week[new Date(d + 'T00:00:00').getDay()]}`;
@@ -1264,6 +1266,7 @@ function visitorsHtml() {
     <h3>다녀온 기록<small class="went-sum"><b>${people.length}</b>명 · <b>${list.length}</b>번</small></h3>
     <ul class="went">${people.map(row).join('')}</ul>
     ${people.length > SHOW ? `<button type="button" class="went-more" data-act="went-more">${people.length - SHOW}명 더 보기</button>` : ''}
+    ${auto}
   </div>`;
 }
 
@@ -1281,6 +1284,7 @@ function visitBtnLabel(id, date) {
   return { had, text: had ? (today ? '✓ 오늘 기록됨' : `✓ ${shortDate(date)} 기록됨`) : (today ? '오늘 먹었어요' : `${shortDate(date)}에 먹었어요`) };
 }
 function visitBoxHtml(r) {
+  if (sikdaeOn()) return ''; // 식권대장 연동 중엔 직접 적을 게 없고, 내 횟수·마지막 방문은 아래 '다녀온 기록'의 내 줄에 나온다
   const vi = visitInfo.get(r.id);
   const today = todayKey();
   const lb = visitBtnLabel(r.id, today);
@@ -1289,7 +1293,7 @@ function visitBoxHtml(r) {
   return `<div class="visit-box">
     <div class="vb-head">
       <strong>${sikdaeOn() ? '내 방문 기록' : '여기서 먹었어요'}</strong>
-      <span>${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
+      <span>${mine}</span>
     </div>
     ${sikdaeOn() ? '<p class="vb-note">식사 기록은 식권대장 결제 내역에서 자동으로 들어옵니다.</p>' : ''}
     <div class="vb-row"${sikdaeOn() ? ' hidden' : ''}>
