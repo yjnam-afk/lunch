@@ -1181,12 +1181,13 @@ function visitBoxHtml(r) {
       <strong>여기서 먹었어요</strong>
       <span>${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
     </div>
-    <div class="vb-row">
+    ${sikdaeOn() ? '<p class="vb-note">식사 기록은 식권대장 결제 내역에서 자동으로 들어옵니다.</p>' : ''}
+    <div class="vb-row"${sikdaeOn() ? ' hidden' : ''}>
       <label class="vb-f"><span>날짜</span><input type="date" id="visitDate" max="${today}" value="${today}"></label>
       <label class="vb-f"><span>쓴 금액</span><span class="vb-won"><input type="number" id="visitAmt" min="0" step="100" inputmode="numeric" value="${paid}" placeholder="0"><i>원</i></span></label>
       <button type="button" class="btn primary${lb.had ? ' on' : ''}" data-act="visit" id="visitBtn">${lb.text}</button>
     </div>
-    <p class="vb-note" id="visitNote">${lb.had ? '다시 누르면 기록이 지워집니다.' : '쓴 금액은 내 기록의 이번 달 식대에서 빠집니다.'}</p>
+    <p class="vb-note" id="visitNote"${sikdaeOn() ? ' hidden' : ''}>${lb.had ? '다시 누르면 기록이 지워집니다.' : '쓴 금액은 내 기록의 이번 달 식대에서 빠집니다.'}</p>
   </div>`;
 }
 
@@ -1226,9 +1227,13 @@ function monthInfo(ym) {
     cells.push({ d, key, dow, kind, off: off[key], amt: spent.get(key), has: spent.has(key), today: key === today });
   }
   // 식대: 직접 정한 금액이 있으면 그 금액에서 연차만큼 빼고, 없으면 근무일 × 1만원
-  const set = state.budgets[ym], base = set != null ? set : (work + leave) * DAILY;
+  // 식권대장으로 로그인했으면 이번 달은 식권대장 숫자가 기준이다: 받은 식대 = 식권대장 잔액 + 이번 달 식권대장 결제 합계
+  const sk = LS.get('sikdae', null);
+  const live = ym === today.slice(0, 7) && sk && sk.balance != null && sk.nickname === myName(false);
+  const paid = live ? state.visits.reduce((t, v) => t + (v.sikdae && v.visited_on.startsWith(ym) ? v.amount || 0 : 0), 0) : 0;
+  const set = live ? null : state.budgets[ym], base = live ? sk.balance + paid : set != null ? set : (work + leave) * DAILY;
   const budget = Math.max(0, base - leave * DAILY);
-  return { y, m, cells, work, leave, kinds, left, used, set, base, hold: base - budget, budget, remain: budget - used };
+  return { y, m, cells, work, leave, kinds, left, used, set, live, base, hold: base - budget, budget, remain: budget - used };
 }
 // 상단 버튼: 닉네임과 이번 달 남은 식대
 function updateLogBtn() {
@@ -1276,8 +1281,8 @@ function renderLog() {
       ${sikdaeNote()}
       <dl class="ledger">
         <div><dt>받은 식대</dt>
-          <dd><button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button></dd>
-          <small>${mi.set != null ? '직접 입력' : `평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원`}</small></div>
+ <dd>${mi.live ? won(mi.base) : `<button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button>`}</dd>
+          <small>${mi.live ? '식권대장 기준' : mi.set != null ? '직접 입력' : `평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원`}</small></div>
         <div class="l-used"><dt>쓴 금액</dt><dd>${won(mi.used)}</dd><small>식사 ${list.length}번</small></div>
         <div class="l-hold"><dt>남겨야 하는 돈</dt><dd>${won(mi.hold)}</dd>
           <small>${mi.leave ? OFF_KINDS.filter(k => mi.kinds[k]).map(k => `${k} ${mi.kinds[k]}`).join(' · ') + '일' : '연차·외근·출장 없음'}</small></div>
