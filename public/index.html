@@ -16,9 +16,8 @@
         <div class="coach" id="coach" role="status" hidden>
           <button type="button" class="coach-x" data-coach="x" aria-label="닫기">✕</button>
           <strong>이번 달 식대, 여기서 챙겨요</strong>
-          <p>닉네임만 정하면 쓴 금액과 남은 금액을 달력으로 보여 줍니다. 로그인은 없어요.</p>
-          <button type="button" class="coach-go" data-coach="go">닉네임 정하고 시작</button>
-          <button type="button" class="link coach-alt" data-coach="sikdae">식권대장 계정으로 불러오기</button>
+          <p>식권대장 계정으로 로그인하면 쓴 금액과 남은 금액을 달력으로 보여 줍니다.</p>
+          <button type="button" class="coach-go" data-coach="go">식권대장으로 로그인</button>
         </div>
       </div>
     </div>
@@ -155,16 +154,17 @@
   <!-- 위치 -->
   <dialog id="dlgSikdae">
     <form class="dlg-body sk-form" id="formSikdae" autocomplete="off">
-      <h2>식권대장에서 불러오기</h2>
-      <p class="hint">식권대장 앱에 로그인할 때 쓰는 아이디와 비밀번호를 입력하면, 남은 금액과 사용 내역(날짜·식당·금액)을 내 기록으로 가져옵니다. 다른 기기에서도 같은 계정으로 불러오면 기록이 이어집니다.</p>
+      <h2>식권대장 로그인</h2>
+      <p class="hint">식권대장 앱에 로그인할 때 쓰는 아이디와 비밀번호를 입력하면, 남은 금액과 결제 내역(날짜·식당·금액)을 내 기록으로 가져옵니다. 어느 기기에서든 같은 계정으로 로그인하면 같은 기록이 보입니다.</p>
       <label>아이디<input name="id" required autocapitalize="off" autocorrect="off" spellcheck="false"></label>
       <label>비밀번호<input name="pw" type="password" required></label>
       <p class="hint">비밀번호는 식권대장 로그인에만 쓰고 저장하지 않습니다. 조회만 하며 결제·변경은 하지 않습니다.</p>
       <p class="hint sk-msg" id="skMsg" role="status"></p>
       <div class="dlg-actions">
         <button type="button" class="btn" data-close>닫기</button>
-        <button class="btn primary">불러오기</button>
+        <button class="btn primary">로그인</button>
       </div>
+      <button type="button" class="link sk-alt" data-act="nick-only">식권대장 없이 닉네임만으로 쓰기</button>
     </form>
   </dialog>
 

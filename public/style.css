@@ -932,5 +932,5 @@ button.cal-d:active { transform: scale(.94); }
 .wallet-sk { font-size: 13px; margin-top: 10px; opacity: .92; }
 .wallet-sk b { font-weight: 800; font-variant-numeric: tabular-nums; }
 .wallet-sk span { opacity: .6; margin-left: 4px; font-size: 12px; }
-.log-list .sk-store { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.coach-alt { display: block; margin-top: 10px; font-size: 13px; }
+.log-list .amt.sk { font-weight: 650; margin-right: 4px; }
+.sk-alt { align-self: center; font-size: 13px; font-weight: 600; color: var(--muted); }
