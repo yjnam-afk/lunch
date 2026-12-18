@@ -52,7 +52,9 @@ const params = new URLSearchParams(location.search);
 const paramLoc = (params.get('loc') || '').split(',').map(Number);
 const dayIndex = () => (params.has('day') ? Number(params.get('day')) % 7 : new Date().getDay());
 const savedMood = LS.get('mood', null);
-const savedParty = LS.get('party', null);
+// 기본값: 1인 예산 1만원, 인원 3~4명 (바꾸면 예산은 계속, 인원은 그날 하루 기억)
+const DEFAULT_BUDGET = 10000, DEFAULT_PARTY = 4;
+const savedParty = LS.get('party2', null);
 const state = {
   restaurants: [],
   loaded: false,
@@ -72,9 +74,9 @@ const state = {
   weatherState: 'idle',       // idle | loading | ok | error | noloc
   cond: null,
   mood: params.get('mood') || (savedMood && savedMood.date === todayKey() ? savedMood.key : null), // 기분은 하루 동안만 기억
-  budget: params.has('budget') ? Number(params.get('budget')) || null : LS.get('budget', null), // 1인 예산(원). 계속 기억
+  budget: params.has('budget') ? Number(params.get('budget')) || null : LS.get('budget2', DEFAULT_BUDGET), // 1인 예산(원). 계속 기억
   party: params.has('party') ? Number(params.get('party')) || null
-    : (savedParty && savedParty.date === todayKey() ? savedParty.n : null),                       // 인원. 하루만 기억
+    : (savedParty && savedParty.date === todayKey() ? savedParty.n : DEFAULT_PARTY),                       // 인원. 하루만 기억
   shuffle: 0,
   ctx: null,
   detailId: null,
@@ -131,7 +133,7 @@ const DISHES = [
   { key: '냉면', icon: '🧊', re: /냉면|막국수|밀면|콩국수|메밀|소바|모밀|물회/, attrs: ['시원한', '면'] },
   { key: '짬뽕', icon: '🌶️', re: /짬뽕/, attrs: ['국물', '따뜻한', '매콤한', '면', '해장', '비 오는 날'] },
   { key: '중식', icon: '🥟', re: /짜장|탕수육|마파|볶음밥|중식|딤섬|훠궈|양꼬치/, attrs: ['든든한'] },
-  { key: '마라', icon: '🔥', re: /마라/, attrs: ['매콤한', '국물', '따뜻한'] },
+  { key: '마라', icon: '🔥', re: /마라(?!\s*(해쉬|클래식|버거|치킨|너겟|맛))(?![^,]*(버거|크리스피|치킨|피자))|마라(탕|샹궈|전골|훠궈)/, attrs: ['매콤한', '국물', '따뜻한'] },
   { key: '돈까스', icon: '🍛', re: /돈까스|돈가스|카츠|까스/, attrs: ['든든한'] },
   { key: '초밥', icon: '🍣', re: /초밥|스시|사시미|회덮밥|카이센|오마카세|참치회/, attrs: ['가벼운', '특별한 날'] },
   { key: '라멘·우동', icon: '🍥', re: /라멘|우동|라면|츠케멘/, attrs: ['국물', '따뜻한', '면'] },
@@ -159,6 +161,8 @@ for (const d of DISHES) {
 }
 const dishByKey = Object.fromEntries(DISHES.map(d => [d.key, d]));
 // 여럿이 시켜야 하는 메뉴 (혼자일 때는 추천 메뉴에서 뺀다)
+// 식사가 아닌 곁들임 메뉴: 메뉴 종류 판단과 '오늘 먹을 메뉴'에서 뺀다
+const SIDE_ITEM = /꽃빵|해쉬|해시브라운|감자튀김|후렌치|프렌치프라이|치즈스틱|너겟|사이드|토핑|추가|사리$|공기밥|소스|음료|콜라|사이다|맥주|소주|하이볼|디저트|아이스크림|\(\d+\s*(개|pcs|조각|p)\)/i;
 const SHARE_ITEM = /[2-9]\s*인|\((중|대|특대|中|大)\)|한\s*마리|반\s*마리|세트|모둠|모듬|전골|플래터/;
 
 // 화면에 보이는 태그 (직접 달 수도 있다)
@@ -181,7 +185,9 @@ function decorate(r) {
   r._items = food.length ? food : items;
   r._menus = r._items.slice(0, 6).map(m => m.n);
 
-  const text = `${r._name} ${r._items.map(m => m.n).join(' ')} ${r.category}`;
+  const mainItems = r._items.filter(m => !SIDE_ITEM.test(m.n));
+  if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => SIDE_ITEM.test(m.n))]; // 식사 메뉴를 앞에
+  const text = `${r._name} ${(mainItems.length ? mainItems : r._items).map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(text));
   r._manual = splitList(r.tags);
   const attrs = new Set(r._dishes.flatMap(d => d.attrs));
@@ -427,6 +433,7 @@ function scoreOf(r, ctx) {
   const month = new Date().getMonth() + 1;
   const offSeason = month >= 10 || month <= 3 ? /여름|하절기|냉면|냉모밀|콩국수|물회/ : month >= 6 && month <= 8 ? /겨울|동절기/ : null;
   const orderable = r._items.filter(m => !(solo && SHARE_ITEM.test(m.n)) && !(offSeason && /\(.*(여름|겨울|하절기|동절기).*\)/.test(m.n) && offSeason.test(m.n)));
+  { const mainsOnly = orderable.filter(m => !SIDE_ITEM.test(m.n)); if (mainsOnly.length) orderable.splice(0, orderable.length, ...mainsOnly); }
   let affordable = orderable;
   if (ctx.budget) {
     const mains = orderable.filter(m => m.p >= 5500);
@@ -559,8 +566,12 @@ function renderHero() {
     ? `${esc(ctx.phrase)}<br><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark> 어때요?`
     : first ? `${esc(ctx.phrase)}<br><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark> 어때요?`
       : '오늘 점심,<br>뭐 먹지?';
-  $('#subline').textContent = [ctx.day.theme, ctx.mood && ctx.mood.reason,
-    ctx.party && ctx.party.label, ctx.budget && `1인 ${budgetLabel(ctx.budget)} 이내`].filter(Boolean).join(' · ');
+  $('#subline').innerHTML = [
+    `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
+    ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason)}</span>`,
+    ctx.party && `<span>👥 ${esc(ctx.party.label)}</span>`,
+    ctx.budget && `<span>💰 1인 ${budgetLabel(ctx.budget)} 이내</span>`,
+  ].filter(Boolean).join('');
   $('#budgets').innerHTML = BUDGETS.map(([v, label]) =>
     `<button type="button" class="${(state.budget || null) === v ? 'on' : ''}" data-budget="${v ?? ''}">${label}</button>`).join('');
   $('#parties').innerHTML = PARTIES.map(p =>
@@ -1213,14 +1224,14 @@ $('#budgets').addEventListener('click', e => {
   const b = e.target.closest('[data-budget]');
   if (!b) return;
   state.budget = b.dataset.budget ? Number(b.dataset.budget) : null;
-  LS.set('budget', state.budget);
+  LS.set('budget2', state.budget);
   state.shuffle = 0; intro(); refilter(true);
 });
 $('#parties').addEventListener('click', e => {
   const b = e.target.closest('[data-party]');
   if (!b) return;
   state.party = b.dataset.party ? Number(b.dataset.party) : null;
-  LS.set('party', { n: state.party, date: todayKey() });
+  LS.set('party2', { n: state.party, date: todayKey() });
   state.shuffle = 0; intro(); refilter(true);
 });
 $('#q').addEventListener('input', e => { state.q = e.target.value; refilter(); });
