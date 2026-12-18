@@ -614,9 +614,10 @@ body.busy::before { opacity: 1; animation: progress 1.6s cubic-bezier(.2, .7, .3
 /* 고른 것이 톡 튀어나오게 */
 .mood.on, .seg button.on, .chip.on { animation: bump .28s var(--ease); }
 @keyframes bump { 40% { transform: scale(1.08); } }
-/* 조건을 바꾸면 헤드라인이 다시 떠오른다 */
-.intro .headline .kicker { animation: rise .5s var(--ease) both; }
-.intro .headline { animation: rise .6s .04s var(--ease) both; }
+/* 조건을 바꾸면 헤드라인이 낱말 하나씩 떠오른다 */
+.headline .w { display: inline-block; }
+.intro .headline .w { animation: word .55s var(--ease) both; animation-delay: calc(var(--i) * 55ms); }
+@keyframes word { from { opacity: 0; transform: translateY(.5em) rotate(3deg); filter: blur(6px); } }
 .intro .subline { animation: fade .6s .15s both; }
 /* 다른 추천: 주사위가 구른다 */
 #btnShuffle.spin { animation: roll .5s var(--ease); }
@@ -653,3 +654,45 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 /* 메인 추천 사진: 천천히 다가오는 느낌, 글자가 잘 보이게 아래를 어둡게 */
 .pick:first-child .pick-photo img { animation: kenburns 14s ease-out both; }
 @keyframes kenburns { from { transform: scale(1.12); } to { transform: scale(1); } }
+
+/* ── 더 다양한 반응 ── */
+.btn, .chip, .mood, .seg button, .regular { position: relative; overflow: hidden; }
+.ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .16; transform: scale(0); pointer-events: none; animation: ripple .55s ease-out forwards; }
+@keyframes ripple { to { transform: scale(1); opacity: 0; } }
+.particle { position: fixed; z-index: 200; font-size: 22px; pointer-events: none; will-change: transform, opacity; }
+/* 헤드라인 이모지: 누를 수 있다는 걸 흔들어서 알린다 */
+.headline .emo { border: 0; background: none; padding: 0; font: inherit; font-size: .8em; cursor: pointer; display: inline-block; transition: transform .3s var(--ease); animation: wiggle 5s 2s ease-in-out infinite; }
+.headline .emo:hover { transform: scale(1.2) rotate(-12deg); animation: none; }
+.headline .emo:active { transform: scale(.85); }
+@keyframes wiggle { 0%, 88%, 100% { transform: none; } 91% { transform: rotate(-12deg) scale(1.08); } 94% { transform: rotate(10deg) scale(1.08); } 97% { transform: rotate(-5deg); } }
+/* 추천 카드: 기울어질 때 빛이 따라온다 */
+.pick { transform-style: preserve-3d; will-change: transform; }
+.pick-photo::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at var(--gx, 50%) var(--gy, 0%), rgba(255, 255, 255, .22), transparent 55%); opacity: 0; transition: opacity .3s; pointer-events: none; }
+.pick:hover .pick-photo::after { opacity: 1; }
+.pick .rank { transition: transform .3s var(--ease); }
+.pick:hover .rank { transform: scale(1.15) rotate(-8deg); }
+.pick .sig-chip { transition: transform .25s var(--ease); }
+.pick:hover .sig-chip { transform: translateX(2px); }
+/* 헤더: 스크롤하면 그림자 */
+.top { transition: box-shadow .25s; }
+.scrolled .top { box-shadow: 0 6px 24px rgba(0, 0, 0, .08); }
+.logo { cursor: pointer; }
+.logo.hop { animation: logo-play 3s steps(30) infinite, hop .5s var(--ease); }
+@keyframes hop { 40% { transform: translateY(-6px) rotate(-3deg); } 70% { transform: translateY(2px); } }
+/* 목록 카드: 화면에 들어올 때 떠오른다 */
+.card.wait { opacity: 0; transform: translateY(18px); }
+.card.wait.seen { opacity: 1; transform: none; transition: opacity .5s, transform .6s var(--ease); }
+.card.wait.seen:hover { transform: translateY(-4px); transition: transform .3s var(--ease); }
+/* 별점 한마디 */
+.star-label { font-size: 13px; font-weight: 700; color: var(--accent); min-width: 0; white-space: nowrap; }
+.star-label.show { animation: rise .35s var(--ease); }
+/* 메뉴 줄·기록 줄: 올리면 살짝 밀린다 */
+.menu-list li { transition: padding-left .2s var(--ease), background .2s; border-radius: 8px; }
+.menu-list:not(.plain) li:hover { padding-left: 8px; background: var(--card-2); }
+.log-list li { transition: transform .2s var(--ease); }
+.log-list li:hover { transform: translateX(4px); }
+.gallery img { transition: transform .4s var(--ease), filter .3s; cursor: zoom-in; }
+.gallery img:hover { transform: scale(1.03); filter: saturate(1.15); }
+.sig-box { transition: transform .25s var(--ease); }
+.sig-box:hover { transform: scale(1.015); }
+.seg button.on { transition: background .25s var(--ease), color .2s; }

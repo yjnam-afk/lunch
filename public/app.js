@@ -496,10 +496,26 @@ const COPY_DISH = {
   '전': [['지글지글 ', ' 한 판'], ['노릇노릇 ', ''], ['기름 냄새에 끌리는 ', ''], ['막걸리는 참고 ', '만']],
   '세계 음식': [['오늘은 색다르게 ', ''], ['멀리 안 가도 ', ''], ['점심에 떠나는 여행, ', ''], ['늘 먹던 거 말고 ', '']],
 };
-const COPY_DISH_ANY = [['오늘의 정답은 ', ''], ['고민 끝, ', ''], ['', ' 먹으러 갈 사람?'], ['오늘은 ', ' 어때요?'], ['이럴 땐 역시 ', ''], ['', ', 콜?']];
+const COPY_DISH_ANY = [['오늘의 정답은 ', ''], ['고민 끝, ', ''], ['', ' 먹으러 갈 사람?'], ['오늘은 ', ' 어때요?'], ['이럴 땐 역시 ', ''], ['', ', 콜?'],
+  ['점심은 ', ', 이의 없죠?'], ['', ' 당기지 않아요?'], ['슬쩍 던져 보는 ', ''], ['', ' 한 표!'], ['만장일치 예감, ', ''], ['오늘의 메뉴 추첨 결과: ', ''],
+  ['', ', 어떠세요 팀장님'], ['가만 보면 답은 늘 ', ''], ['이 조합엔 ', '이 딱'], ['', ' 말고 생각나는 게 없다']];
+// 1순위 식당의 실제 정보로 만드는 윗줄
+const COPY_FACT = {
+  walk: ['걸어서 {w}분, 고민하는 시간보다 가깝다', '도보 {w}분이면 도착하는 행복', '{w}분만 걸으면 됩니다'],
+  far: ['{w}분 걸을 가치가 있는 집', '조금 걸어도 후회 없는 선택'],
+  reviews: ['리뷰 {n}개가 보증하는 맛', '{n}명이 먼저 다녀간 집', '줄 서는 데는 이유가 있다'],
+  score: ['네이버 별점 {s}, 실패 없는 선택', '별점 {s}의 자신감'],
+  price: ['{p}으로 누리는 한 끼의 행복', '한 끼 {p}, 맛은 그 이상'],
+  fresh: ['새로 생긴 집, 먼저 가 보는 사람이 승자', '따끈따끈한 신상 맛집'],
+  regular: ['{c}번이나 간 데는 이유가 있다', '결국 돌아오게 되는 단골집'],
+  never: ['아직 안 가 본 집, 오늘이 기회', '늘 가던 데 말고 새로운 곳으로'],
+};
 // 페이지를 열 때마다, 그리고 조건을 바꾸거나 '다른 추천'을 누를 때마다 다른 문구가 나오게 한다
 const copySeed = pageSeed;
+const usedCopy = LS.get('copyUsed', []); // 최근에 보여 준 문구 (다시 나오지 않게)
 function pickCopy(list, salt) {
+  const fresh = [...new Set(list)].filter(x => !usedCopy.includes(JSON.stringify(x)));
+  if (fresh.length) list = fresh;
   let h = copySeed; const key = [state.shuffle, state.mood, state.budget, state.party, state.pref, salt].join('|');
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
   return list[h % list.length];
@@ -521,9 +537,29 @@ function heroCopy(dish, ctx) {
   const hm = new Date().getHours() * 60 + new Date().getMinutes();
   add(COPY_TIME[hm < 690 ? 'early' : hm <= 780 ? 'peak' : 'late']);
   if (pool.length < 4) add(COPY_PLAIN);
-  const kicker = pickCopy(pool, 'k').replace('{t}', w ? Math.round(w.feels) : '');
+  // 1순위 식당의 사실: 가까움·리뷰·가격·신규·단골
+  const r = (state.picks || [])[0];
+  if (r) {
+    const fill = (list, map) => add(list.map(x => x.replace(/\{(\w)\}/g, (_, k) => map[k])));
+    if (r._walk != null && r._walk <= 5) fill(COPY_FACT.walk, { w: r._walk });
+    else if (r._walk >= 9) fill(COPY_FACT.far, { w: r._walk });
+    if (nvCount(r) >= 200) fill(COPY_FACT.reviews, { n: compact(nvCount(r)) });
+    if (r.nv_score >= 4.4) fill(COPY_FACT.score, { s: r.nv_score.toFixed(2) });
+    if (r._item && r._item.p && r._item.p <= 10000) fill(COPY_FACT.price, { p: won(r._item.p) });
+    if (r._new) add(COPY_FACT.fresh, 2);
+    const vi = visitInfo.get(r.id);
+    if (vi && vi.count >= 2) fill(COPY_FACT.regular, { c: vi.count });
+    else if (!vi && visitInfo.size) add(COPY_FACT.never);
+  }
+  const raw = pickCopy(pool, 'k');
+  const kicker = raw.replace('{t}', w ? Math.round(w.feels) : '');
   const [pre, post] = pickCopy([...((dish && COPY_DISH[dish.key]) || []), ...((dish && COPY_DISH[dish.key]) || []), ...COPY_DISH_ANY], 'd');
-  return { kicker, pre, post };
+  return { kicker, pre, post, raw };
+}
+function rememberCopy(...items) {
+  for (const x of items) { const k = JSON.stringify(x); if (!usedCopy.includes(k)) usedCopy.push(k); }
+  while (usedCopy.length > 40) usedCopy.shift();
+  LS.set('copyUsed', usedCopy);
 }
 
 function attrScore(attrs, ctx) {
@@ -587,6 +623,7 @@ function scoreOf(r, ctx) {
   }
   // 어제·그제 1순위였던 집은 잠시 쉬게 해서 매일 같은 집이 나오지 않게 한다
   s -= (ctx.shown && ctx.shown.get(r.id)) || 0;
+  if (best) s -= dishPenalty.get(best.key) || 0; // 방금 헤드라인에 나온 메뉴 종류는 잠시 쉰다
 
   // 3) 거리, 가격
   const walk = r._walk;
@@ -706,6 +743,15 @@ const shownPenalty = new Map();
     if (p) shownPenalty.set(t.id, Math.max(p * (t.top ? 1.3 : 1), shownPenalty.get(t.id) || 0));
   }
 }
+const dishPenalty = new Map();
+{
+  const now = Date.now();
+  for (const t of LS.get('shownDish', [])) {
+    const h = (now - t.t) / 3600000;
+    const p = h < 0.5 ? 3 : h < 6 ? 2.2 : h < 30 ? 1.4 : 0;
+    if (p) dishPenalty.set(t.k, Math.max(p, dishPenalty.get(t.k) || 0));
+  }
+}
 let shownSaved = -1;
 function rememberShown(picks) {
   if (shownSaved === state.shuffle || !picks.length) return; // 한 번 연 화면(또는 '다른 추천' 한 번)에 한 번만 기록
@@ -714,6 +760,9 @@ function rememberShown(picks) {
   const list = LS.get('shown', []).filter(t => now - t.t < 80 * 3600000).slice(-60);
   picks.forEach((r, i) => list.push({ id: r.id, t: now, top: i === 0 ? 1 : 0 }));
   LS.set('shown', list);
+  if (picks[0]._best) LS.set('shownDish', [...LS.get('shownDish', []).filter(t => now - t.t < 30 * 3600000).slice(-12), { k: picks[0]._best.key, t: now }]);
+  const hl = $('#headline');
+  if (hl && hl.dataset.copy) rememberCopy(...JSON.parse(hl.dataset.copy));
 }
 
 // ══════════ 그리기 ══════════
@@ -770,7 +819,11 @@ function renderHero() {
   const topDish = first && first._best;
   if (topDish) {
     const copy = heroCopy(topDish, ctx);
-    $('#headline').innerHTML = `<span class="kicker">${esc(copy.kicker)}</span>${esc(copy.pre)}<span class="hd"><span class="emo">${topDish.icon}</span><mark>${esc(topDish.key)}</mark></span>${esc(copy.post)}`;
+    let wi = 0;
+    const words = t => esc(t).split(/(\s+)/).map(x => (x.trim() ? `<span class="w" style="--i:${wi++}">${x}</span>` : x)).join('');
+    const kick = words(copy.kicker), pre = words(copy.pre);
+    $('#headline').dataset.copy = JSON.stringify([copy.raw, [copy.pre, copy.post]]);
+    $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark></span>${words(copy.post)}`;
   } else if (first) {
     $('#headline').innerHTML = `<span class="kicker">${esc(pickCopy(COPY_PLAIN, 'k'))}</span>오늘은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
   } else $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?';
@@ -955,6 +1008,7 @@ const fmtDate = s => {
   return isNaN(d) ? '' : d.toLocaleDateString('ko-KR');
 };
 let draftRating = 0;
+const STAR_WORDS = ['', '다신 안 가요 😵', '그냥 그래요 😐', '괜찮아요 🙂', '맛있어요 😋', '인생 맛집! 🤩'];
 
 async function openDetail(id) {
   state.detailId = id;
@@ -1020,6 +1074,7 @@ function renderDetail(reviews) {
           <div class="star-input" role="radiogroup" aria-label="별점">
             ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= draftRating ? 'on' : ''}" aria-label="${n}점">★</button>`).join('')}
           </div>
+          <span class="star-label" id="starLabel">${STAR_WORDS[draftRating] || ''}</span>
           <input name="nickname" placeholder="닉네임" maxlength="20" required value="${esc(editing ? editing.nickname : me)}"${editing ? ' readonly' : ''}>
         </div>
         <textarea name="comment" rows="2" maxlength="500" placeholder="한 줄 후기 (선택) — 추천 메뉴, 웨이팅, 양 등">${editing ? esc(editing.comment) : ''}</textarea>
@@ -1462,6 +1517,11 @@ $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[dat
 $('#btnMore').addEventListener('click', () => { state.limit += 24; renderList(); });
 $('#btnShuffle').addEventListener('click', e => {
   const b = e.currentTarget; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); // 주사위 굴리기
+  (state.picks || []).forEach((r, i) => shownPenalty.set(r.id, (shownPenalty.get(r.id) || 0) + (i ? 2 : 3)));
+  const top = (state.picks || [])[0];
+  if (top && top._best) dishPenalty.set(top._best.key, (dishPenalty.get(top._best.key) || 0) + 2.5);
+  const hl = $('#headline');
+  if (hl.dataset.copy) rememberCopy(...JSON.parse(hl.dataset.copy));
   state.shuffle++; intro(); render();
 });
 $('#prefs').addEventListener('click', e => {
@@ -1511,3 +1571,95 @@ loadRestaurants().then(loadVisits);
     if (!state.loc) loadWeather(); // '위치 설정' 안내 표시
   }
 })();
+
+
+// ══════════ 인터랙션 ══════════
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
+
+// 이모지가 사방으로 튀는 효과
+function burst(el, emojis, count = 10) {
+  if (calm || !el) return;
+  const box = el.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+  for (let i = 0; i < count; i++) {
+    const s = document.createElement('span');
+    s.className = 'particle';
+    s.textContent = emojis[i % emojis.length];
+    s.style.left = cx + 'px'; s.style.top = cy + 'px';
+    document.body.appendChild(s);
+    const ang = Math.random() * Math.PI * 2, dist = 50 + Math.random() * 80;
+    s.animate([
+      { transform: 'translate(-50%, -50%) scale(.4)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${Math.cos(ang) * dist}px), calc(-50% + ${Math.sin(ang) * dist - 40}px)) scale(1.15) rotate(${Math.random() * 120 - 60}deg)`, opacity: 1, offset: .6 },
+      { transform: `translate(calc(-50% + ${Math.cos(ang) * dist * 1.2}px), calc(-50% + ${Math.sin(ang) * dist + 40}px)) scale(.8)`, opacity: 0 },
+    ], { duration: 750 + Math.random() * 350, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => s.remove();
+  }
+}
+
+// 누른 자리에서 물결이 퍼진다
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.btn, .chip, .mood, .seg button, .regular');
+  if (!b || calm) return;
+  const box = b.getBoundingClientRect(), d = Math.max(box.width, box.height) * 2;
+  const r = document.createElement('span');
+  r.className = 'ripple';
+  r.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - box.left - d / 2}px;top:${e.clientY - box.top - d / 2}px`;
+  b.appendChild(r);
+  r.addEventListener('animationend', () => r.remove());
+});
+
+// 기분을 고르면 그 이모지가 튄다 / 방문 체크·평가 등록은 축하 / 주사위는 음식이 쏟아진다
+document.addEventListener('click', e => {
+  const mood = e.target.closest('.mood');
+  if (mood) { burst(mood, [mood.querySelector('span').textContent], 7); buzz(8); }
+  const visit = e.target.closest('[data-act="visit"]');
+  if (visit && !visit.classList.contains('on')) { burst(visit, ['🎉', '✨', '🍚', '👍', '😋'], 14); buzz([10, 40, 10]); }
+  if (e.target.closest('#btnShuffle')) { burst(e.target.closest('#btnShuffle'), ['🎲', '🍜', '🍣', '🍔', '🥘', '🍛'], 9); buzz(12); }
+  const star = e.target.closest('[data-star]');
+  if (star) {
+    const n = Number(star.dataset.star), label = document.getElementById('starLabel');
+    if (label) { label.textContent = STAR_WORDS[n]; label.classList.remove('show'); void label.offsetWidth; label.classList.add('show'); }
+    if (n === 5) burst(star, ['⭐', '🤩', '✨'], 8);
+    buzz(6);
+  }
+  // 헤드라인의 음식 이모지를 누르면 다른 추천 (숨은 기능)
+  if (e.target.closest('[data-act="emo"]')) $('#btnShuffle').click();
+  if (e.target.closest('.seg button, .chip')) buzz(5);
+  if (e.target.closest('.logo')) { scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); const l = e.target.closest('.logo'); l.classList.remove('hop'); void l.offsetWidth; l.classList.add('hop'); }
+});
+
+// 추천 카드: 마우스를 따라 살짝 기울어진다
+if (!calm && matchMedia('(hover: hover)').matches) {
+  const tiltOff = el => { el.style.transform = ''; el.style.removeProperty('--gx'); };
+  $('#picks').addEventListener('pointermove', e => {
+    const p = e.target.closest('.pick');
+    if (!p) return;
+    const b = p.getBoundingClientRect(), x = (e.clientX - b.left) / b.width - 0.5, y = (e.clientY - b.top) / b.height - 0.5;
+    p.style.transform = `perspective(900px) rotateX(${(-y * 5).toFixed(2)}deg) rotateY(${(x * 6).toFixed(2)}deg) translateY(-4px)`;
+    p.style.setProperty('--gx', `${((x + 0.5) * 100).toFixed(0)}%`); p.style.setProperty('--gy', `${((y + 0.5) * 100).toFixed(0)}%`);
+  });
+  $('#picks').addEventListener('pointerout', e => { const p = e.target.closest('.pick'); if (p && !p.contains(e.relatedTarget)) tiltOff(p); });
+}
+
+// 스크롤: 헤더에 그림자, 목록 카드는 보일 때 떠오른다
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 8), { passive: true });
+if (!calm && 'IntersectionObserver' in window) {
+  const io = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) { en.target.classList.add('seen'); io.unobserve(en.target); }
+  }, { rootMargin: '0px 0px -6% 0px' });
+  const watch = () => { for (const el of $('#list').querySelectorAll('.card:not(.seen):not(.wait)')) { el.classList.add('wait'); io.observe(el); } };
+  new MutationObserver(watch).observe($('#list'), { childList: true });
+  watch();
+}
+
+// 내 기록의 숫자는 0부터 올라간다
+new MutationObserver(() => {
+  if (calm) return;
+  for (const b of $('#log').querySelectorAll('.log-stats b:not([data-done])')) {
+    b.dataset.done = '1';
+    const to = Number(b.textContent) || 0, t0 = performance.now();
+    if (to < 2) continue;
+    const tick = t => { const k = Math.min(1, (t - t0) / 600); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+}).observe($('#log'), { childList: true });
