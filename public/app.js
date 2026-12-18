@@ -141,6 +141,7 @@ async function loadVisits() {
     if (Array.isArray(state.dayoffs)) state.dayoffs = Object.fromEntries(state.dayoffs.map(d => [d, '연차']));
   } catch (e) { state.visits = []; state.dayoffs = {}; state.budgets = {}; toast(e.message); }
   indexVisits();
+  updateLogBtn();
   render();
   if ($('#dlgDetail').open && state.detailId) renderDetail(state.reviews);
 }
@@ -1149,6 +1150,7 @@ async function toggleVisit(id, date, amount) {
   await api(had ? 'DELETE' : 'POST', `/api/restaurants/${id}/visits`, { nickname: name, date, amount });
   state.visits = await api('GET', '/api/visits?nickname=' + encodeURIComponent(name));
   indexVisits();
+  updateLogBtn();
   await refreshOne(id);
   toast(had ? `${shortDate(date)} 방문 기록을 지웠습니다.` : `${shortDate(date)} 방문을 기록했습니다.`);
 }
@@ -1180,12 +1182,21 @@ function monthInfo(ym) {
   const budget = Math.max(0, base - leave * DAILY);
   return { y, m, cells, work, leave, kinds, left, used, set, base, hold: base - budget, budget, remain: budget - used };
 }
+// 상단 버튼: 닉네임과 이번 달 남은 식대
+function updateLogBtn() {
+  const name = myName(false), btn = $('#btnLog');
+  if (!name) { btn.textContent = '내 기록'; return; }
+  const mi = monthInfo(todayKey().slice(0, 7));
+  btn.innerHTML = `<span class="who">${esc(name)}</span><b class="${mi.remain < 0 ? 'over' : ''}">${mi.remain < 0 ? won(-mi.remain) + ' 초과' : won(mi.remain) + ' 남음'}</b>`;
+  btn.title = '내 기록 · 이번 달 식대';
+}
 function shiftMonth(ym, by) {
   const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + by, 1);
   return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
 }
 
 function renderLog() {
+  updateLogBtn();
   const name = myName(false);
   const ym = state.logMonth || (state.logMonth = todayKey().slice(0, 7));
   const mi = monthInfo(ym);
@@ -1200,34 +1211,45 @@ function renderLog() {
       ? `<button type="button" class="${cls}" data-off="${c.key}" title="${next ? next + '(으)로 표시' : '표시 지우기'}"><i>${c.d}</i><em>${txt}</em></button>`
       : `<span class="${cls}"><i>${c.d}</i><em>${txt}</em></span>`;
   };
+  const pct = n => (mi.base > 0 ? Math.max(0, Math.min(100, n / mi.base * 100)) : 0).toFixed(1);
+  const dayName = d => week[new Date(d + 'T00:00:00').getDay()];
   $('#log').innerHTML = `
-    <div class="d-head"><div><span class="cat">내 기록</span><h2>${esc(name)}</h2></div>
-</div>
-    <div class="cal-nav"><button class="btn small" data-month="-1" aria-label="이전 달">‹</button>
-      <b>${mi.y}년 ${mi.m}월</b>
-      <button class="btn small" data-month="1" aria-label="다음 달">›</button></div>
-    <div class="log-stats four">
-      <button type="button" data-act="budget" title="식대 금액 바꾸기"><b>${mi.base.toLocaleString('ko-KR')}</b>받은 식대 ✎</button>
-      <div class="hold"><b>${mi.hold.toLocaleString('ko-KR')}</b>남겨야 하는 돈</div>
-      <div><b>${mi.used.toLocaleString('ko-KR')}</b>쓴 금액</div>
-      <div class="${mi.remain < 0 ? 'over' : 'left'}"><b>${mi.remain.toLocaleString('ko-KR')}</b>더 쓸 수 있는 돈</div>
-    </div>
-    <div class="pay-note">
-      <p><b>받은 식대</b> ${won(mi.base)} — ${mi.set != null ? '직접 입력한 금액' : `자동 계산(평일 ${mi.work + mi.leave}일 × ${won(DAILY)}). 칸을 눌러 직접 정할 수 있습니다`}</p>
-      <p><b>남겨야 하는 돈</b> ${won(mi.hold)} — ${mi.leave ? OFF_KINDS.filter(k => mi.kinds[k]).map(k => `${k} ${mi.kinds[k]}일`).join(' · ') + ` × ${won(DAILY)}. 이 날들은 식대를 쓸 수 없어 그만큼 남겨 둬야 합니다` : `연차·외근·출장인 날은 하루 ${won(DAILY)}씩 쓸 수 없습니다. 아래 달력에 표시하면 여기에 잡힙니다`}</p>
-      <p><b>더 쓸 수 있는 돈</b> = 받은 식대 − 남겨야 하는 돈 − 쓴 금액${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
-    </div>
-    <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
-    <p class="hint">평일 날짜를 누를 때마다 <b>연차 → 외근 → 출장 → 지움</b> 순서로 바뀝니다. 식사 기록이 있는 날은 바뀌지 않습니다.</p>
-    ${list.length ? `<ul class="log-list">${list.map(v => {
-      const r = byId(v.restaurant_id);
-      return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
-        <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : state.closed && state.closed.has(v.restaurant_id) ? state.closed.get(v.restaurant_id) + ' (제휴 종료)' : '(삭제된 음식점)')}</button>
-        <button class="btn small amt" data-amt="${v.restaurant_id}|${v.visited_on}">${v.amount != null ? won(v.amount) : '금액 입력'}</button>
-        <button class="btn small" data-unvisit="${v.restaurant_id}|${v.visited_on}">지우기</button></li>`;
-    }).join('')}</ul>` : '<p class="hint">이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
-    <div class="dlg-actions"><button class="btn small" data-act="rename">닉네임 바꾸기</button></div>
-    <p class="hint">기록은 닉네임으로 구분합니다. 다른 기기에서도 같은 닉네임을 쓰면 이어집니다. 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
+    <div class="log-head"><span class="cat">내 기록</span>
+      <h2>${esc(name)}<button type="button" class="link" data-act="rename">닉네임 바꾸기</button></h2></div>
+    <section class="wallet">
+      <div class="cal-nav"><button type="button" data-month="-1" aria-label="이전 달">‹</button>
+        <b>${mi.y}년 ${mi.m}월</b>
+        <button type="button" data-month="1" aria-label="다음 달">›</button></div>
+      <p class="wallet-k">${mi.remain < 0 ? '초과해서 쓴 돈' : '더 쓸 수 있는 돈'}</p>
+      <p class="wallet-n${mi.remain < 0 ? ' over' : ''}"><b>${Math.abs(mi.remain).toLocaleString('ko-KR')}</b>원</p>
+      <p class="wallet-s">${mi.left && mi.remain > 0 ? `남은 근무일 ${mi.left}일 · 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : '&nbsp;'}</p>
+      <div class="bar" aria-hidden="true"><i style="width:${pct(mi.used)}%"></i><u style="width:${pct(mi.hold)}%"></u></div>
+      <dl class="ledger">
+        <div><dt>받은 식대</dt>
+          <dd><button type="button" data-act="budget" title="식대 금액 바꾸기">${won(mi.base)} ✎</button></dd>
+          <small>${mi.set != null ? '직접 입력' : `평일 ${mi.work + mi.leave}일 × ${DAILY / 10000}만원`}</small></div>
+        <div class="l-used"><dt>쓴 금액</dt><dd>${won(mi.used)}</dd><small>식사 ${list.length}번</small></div>
+        <div class="l-hold"><dt>남겨야 하는 돈</dt><dd>${won(mi.hold)}</dd>
+          <small>${mi.leave ? OFF_KINDS.filter(k => mi.kinds[k]).map(k => `${k} ${mi.kinds[k]}`).join(' · ') + '일' : '연차·외근·출장 없음'}</small></div>
+      </dl>
+    </section>
+    <section class="log-sec">
+      <div class="log-sec-head"><h3>달력</h3>
+        <div class="legend"><span class="lg-paid">식사</span><span class="lg-k0">연차</span><span class="lg-k1">외근</span><span class="lg-k2">출장</span></div></div>
+      <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
+      <p class="hint">평일을 누를 때마다 연차 → 외근 → 출장 → 지움으로 바뀝니다. 표시한 날은 하루 ${won(DAILY)}씩 남겨야 하는 돈으로 잡힙니다.</p>
+    </section>
+    <section class="log-sec">
+      <div class="log-sec-head"><h3>${mi.m}월 식사 <span class="count">${list.length}</span></h3></div>
+      ${list.length ? `<ul class="log-list">${list.map(v => {
+        const r = byId(v.restaurant_id);
+        return `<li><span class="when">${shortDate(v.visited_on)} ${dayName(v.visited_on)}</span>
+          <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : state.closed && state.closed.has(v.restaurant_id) ? state.closed.get(v.restaurant_id) + ' (제휴 종료)' : '(삭제된 음식점)')}</button>
+          <button type="button" class="amt${v.amount == null ? ' empty' : ''}" data-amt="${v.restaurant_id}|${v.visited_on}" title="금액 고치기">${v.amount != null ? won(v.amount) : '금액 입력'}</button>
+          <button type="button" class="del" data-unvisit="${v.restaurant_id}|${v.visited_on}" aria-label="기록 지우기" title="기록 지우기">✕</button></li>`;
+      }).join('')}</ul>` : '<p class="hint">이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
+    </section>
+    <p class="hint log-foot">닉네임이 같으면 다른 기기에서도 이어집니다 · 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
 }
 function openLog() {
   if (!myName(true)) return;
@@ -1801,7 +1823,7 @@ if (!calm && 'IntersectionObserver' in window) {
 // 내 기록의 숫자는 0부터 올라간다
 new MutationObserver(() => {
   if (calm) return;
-  for (const b of $('#log').querySelectorAll('.log-stats b:not([data-done])')) {
+  for (const b of $('#log').querySelectorAll('.wallet-n b:not([data-done])')) {
     b.dataset.done = '1';
     const to = Number(b.textContent.replace(/,/g, '')) || 0, t0 = performance.now();
     if (to < 2) continue;
