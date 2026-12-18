@@ -490,7 +490,7 @@ const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}�
 const isWeekend = () => [0, 6].includes(new Date().getDay()) || HOLIDAYS.has(todayKey()); // 식권은 주말·공휴일에는 쓰지 않는다
 function voucherHtml() {
   const m = nowMin();
-  if (isWeekend()) return ''; // 주말·공휴일에는 식권 안내를 아예 보여 주지 않는다
+  if (isWeekend()) return '<span class="vch off">오늘은 식권대장 안 써요</span>'; // 주말·공휴일: 이유(주말·공휴일)는 적지 않고 안 쓰는 날이라는 것만 알린다
   if (m < OPEN_MIN) return `<span class="vch">식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
   if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
   return '<span class="vch off">오늘 식권 시간 끝 <em>11시~3시</em></span>';
