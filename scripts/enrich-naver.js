@@ -5,8 +5,9 @@
 //   node scripts/enrich-naver.js --all     전부 다시
 //   node scripts/enrich-naver.js --retry   지난번에 못 찾은 곳 다시
 //   node scripts/enrich-naver.js --limit 10
+//   node scripts/enrich-naver.js --cached  네이버에 새로 묻지 않고, 이미 찾아 둔 결과만 사이트에 반영
 //
-// 공식 공개 API가 아니라 네이버 지도 웹페이지가 쓰는 검색 화면을 읽습니다. 천천히(요청 간 1.2초) 조회합니다.
+// 공식 공개 API가 아니라 네이버 지도 웹페이지가 쓰는 검색 화면을 읽습니다. 천천히(요청 간 3.5초) 조회합니다.
 // 가까운 위치(와 비슷한 이름)의 장소만 같은 가게로 인정합니다.
 
 const fs = require('node:fs');
@@ -15,10 +16,11 @@ const path = require('node:path');
 const SITE = (process.env.LUNCH_URL || 'http://localhost:3000').replace(/\/$/, '');
 const CACHE_FILE = path.join(__dirname, '..', 'data', 'naver-cache.json');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const DELAY_MS = 1200;
+const DELAY_MS = 3500; // 네이버는 빠르게 조회하면 금방 막는다(HTTP 429)
 const argv = process.argv.slice(2);
 const ALL = argv.includes('--all');
 const RETRY = argv.includes('--retry');
+const CACHED = argv.includes('--cached');
 const LIMIT = argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : Infinity;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -121,7 +123,7 @@ async function main() {
   const save = () => fs.writeFileSync(CACHE_FILE, JSON.stringify(cache));
 
   const stat = { matched: 0, scored: 0, none: 0, failed: 0 };
-  let pending = [], streak = 0;
+  let pending = [], streak = 0, blocked = 0;
   const flush = async () => {
     if (!pending.length) return;
     const res = await fetch(`${SITE}/api/import`, { method: 'POST', headers: siteHeaders(), body: JSON.stringify({ items: pending }) });
@@ -134,12 +136,15 @@ async function main() {
     try {
       let entry = !ALL && cache[r.name];
       if (RETRY && entry && !entry.id) entry = null;
+      if (!entry && CACHED) continue;
       if (!entry) { entry = (await findPlace(r)) || { id: null }; cache[r.name] = entry; }
       streak = 0;
       if (entry.id) { stat.matched++; if (entry.update.nv_score) stat.scored++; pending.push(entry.update); }
       else stat.none++;
     } catch (e) {
       stat.failed++;
+      if (/429/.test(e.message) && ++blocked >= 2) { console.log('\n네이버가 조회를 잠시 막았습니다(HTTP 429). 여기까지 저장하고 멈춥니다. 한참 뒤에 다시 실행하면 이어서 합니다.'); break; }
+      if (/429/.test(e.message)) { await sleep(90000); i--; continue; }
       if (++streak >= 6) { console.log(`\n연속 ${streak}회 실패(${e.message}) — 차단됐을 수 있어 중단합니다. 나중에 다시 실행하면 이어서 합니다.`); break; }
       await sleep(5000);
     }
