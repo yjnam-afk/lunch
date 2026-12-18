@@ -566,3 +566,14 @@ textarea { resize: vertical; }
 }
 
 .menu-list .side { font-size: 11px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+
+/* 대표 메뉴: 목록에 묻히지 않게 따로 크게 */
+.sig-chip { display: inline-block; font-size: 11px; font-weight: 800; color: var(--accent-ink); background: var(--accent); border-radius: 6px; padding: 2px 7px; margin-right: 6px; vertical-align: 1px; white-space: nowrap; }
+.sig-box { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-radius: var(--r-md); background: var(--accent-soft); }
+.sig-box strong { flex: 1; font-size: 18px; font-weight: 800; overflow-wrap: anywhere; }
+.sig-box b { font-size: 17px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sig-box .sig-chip { margin: 0; padding: 4px 9px; font-size: 12px; }
+.sig-box.today { background: var(--card-2); }
+.sig-box.today .sig-chip { background: var(--ink); color: var(--card); }
+.card .menus b { color: var(--ink); font-weight: 750; }
+.card .menus .sig-price { color: var(--ink); font-weight: 600; }

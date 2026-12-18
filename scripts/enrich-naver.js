@@ -126,7 +126,9 @@ async function naverDetail(id) {
   const price = p => { const t = p && (p.displayText || p); const n = typeof t === 'string' ? Number((t.match(/[\d,]+/) || [''])[0].replace(/,/g, '')) : Number(t); return n > 0 ? n : null; };
   const base = of('PlaceDetailBase')[0] || {};
   return {
-    menu: of('PlaceMenuItem').filter(x => x && x.name).map(x => ({ n: String(x.name).trim(), p: price(x.price) })).slice(0, 40),
+    menu: of('PlaceMenuItem').filter(x => x && x.name)
+      .map((x, i) => ({ n: String(x.name).trim(), p: price(x.price), top: /대표/.test(JSON.stringify([x.badges, x.labels])) ? 0 : 1, i }))
+      .sort((a, b) => a.top - b.top || a.i - b.i).map(({ n, p }) => ({ n, p })).slice(0, 40),
     photos: [...new Set(of('PlaceDetailTopPhotoItem').filter(x => x && x.originalUrl && (x.mediaFormat || 'image') === 'image').map(x => x.originalUrl))].slice(0, 6),
     phone: base.virtualPhone || base.phone || '',
   };
