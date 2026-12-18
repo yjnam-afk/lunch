@@ -142,6 +142,7 @@ async function loadVisits() {
   } catch (e) { state.visits = []; state.dayoffs = {}; state.budgets = {}; toast(e.message); }
   indexVisits();
   updateLogBtn();
+  visitsLoaded = true;
   render();
   if ($('#dlgDetail').open && state.detailId) renderDetail(state.reviews);
 }
@@ -835,8 +836,14 @@ function photoHtml(r, spec) {
   return src ? `${ph}<img src="${esc(thumb(src, spec))}" data-o="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async" onerror="imgFail(this)">` : ph;
 }
 
+// 처음 열 때는 음식점·날씨·내 기록이 차례로 도착하며 추천이 그때마다 바뀐다.
+// 셋이 다 모일 때까지 헤드라인을 기다리게 해, 문구가 바뀌며 줄 수가 달라지는 일이 없게 한다. (늦어도 2.5초 뒤에는 보여 준다)
+let heroReady = false, visitsLoaded = false;
+setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro(); render(); } } }, 2500);
+
 function renderHero() {
   const ctx = state.ctx || buildContext();
+  if (!heroReady && state.loaded && visitsLoaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
   const now = new Date();
   const dateText = `${now.getMonth() + 1}월 ${now.getDate()}일 ${ctx.day.name}`;
   let weatherText;
@@ -852,7 +859,7 @@ function renderHero() {
     <button class="link" data-act="loc">📍 ${state.loc ? esc(state.loc.name) : '위치 설정'}</button><span id="vch">${voucherHtml()}</span>`;
   document.body.dataset.mood = state.cond ? state.cond.mood : '';
 
-  const first = (state.picks || [])[0];
+  const first = heroReady ? (state.picks || [])[0] : null;
   const topDish = first && first._best;
   if (topDish) {
     const copy = heroCopy(topDish, ctx);
@@ -863,7 +870,7 @@ function renderHero() {
     $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark></span>${words(copy.post)}`;
   } else if (first) {
     $('#headline').innerHTML = `<span class="kicker">${esc(pickCopy(COPY_PLAIN, 'k'))}</span>오늘은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
-  } else $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?';
+  } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?'; }
   $('#subline').innerHTML = [
     `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
     ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason || ctx.mood.label)}</span>`,
