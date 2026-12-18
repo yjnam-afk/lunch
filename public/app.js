@@ -963,19 +963,24 @@ function render() {
   renderList();
 }
 
+const MINE_TOP = 5;
 function renderMine() {
   const ranked = [...visitInfo].map(([id, v]) => ({ r: byId(id), v })).filter(x => x.r)
     .sort((a, b) => b.v.count - a.v.count || b.v.last.localeCompare(a.v.last));
   if (!state.loaded || !state.restaurants.length) { $('#mine').innerHTML = ''; return; }
   if (!ranked.length) {
-    $('#mine').innerHTML = '<p class="hint">다녀온 곳을 열어 <b>오늘 여기서 먹었어요</b>를 누르면 단골집이 쌓이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>';
+    $('#mine').innerHTML = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>';
     return;
   }
+  // 단골집: 두 번 이상 간 곳만(없으면 가 본 곳), 많이 간 순서로 5곳. 나머지는 '더 보기'를 눌러야 펼친다.
+  const twice = ranked.filter(x => x.v.count >= 2), often = twice.length ? twice : ranked;
+  const shown = state.mineAll ? often : often.slice(0, MINE_TOP);
   $('#mine').innerHTML = `
     <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
-    <div class="regulars">${ranked.slice(0, 8).map(({ r, v }) =>
-      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>`;
+    <div class="regulars">${shown.map(({ r, v }) =>
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}${
+      often.length > MINE_TOP ? `<button type="button" class="regular more" data-act="mine-more">${state.mineAll ? '접기' : `더 보기 +${often.length - MINE_TOP}`}</button>` : ''}</div>`;
 }
 
 // 검색·필터 중에는 이 부분만 다시 그린다 (추천 카드는 그대로 두어 깜빡이지 않게)
@@ -1707,6 +1712,7 @@ document.addEventListener('click', e => {
   if (act === 'log') openLog();
   if (act === 'sikdae') openSikdae();
   if (act === 'logout') logout();
+  if (act === 'mine-more') { state.mineAll = !state.mineAll; renderMine(); }
   if (act === 'nick-only') { $('#dlgSikdae').close(); if (myName(true)) { closeCoach(); loadVisits().then(openLog); } }
   if (act === 'reload-weather') loadWeather();
   if (act === 'reset') resetFilters();
