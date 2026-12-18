@@ -222,7 +222,7 @@ const splitList = s => String(s || '').split(',').map(x => x.trim()).filter(Bool
 function decorate(r) {
   // 이름 앞의 [점심전용] 같은 머리말은 배지로 뺀다
   const head = r.name.match(/^\s*\[([^\]]+)\]\s*/);
-  r._badge = head ? head[1] : '';
+  r._badge = head && !/^h.?kitchen$/i.test(head[1].trim()) ? head[1] : ''; // [h'kitchen]은 이름에서만 떼고 딱지로는 보여 주지 않는다
   r._new = !!r.added_on && daysSince(r.added_on) < NEW_DAYS; // 새로 들어온 지 2주 안
   r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
   // 식권대장 분류가 틀린 곳 바로잡기: 버거·치킨 가게가 '카페/디저트'로 들어와 있는 경우 (KFC, 바스버거 등)
