@@ -1979,10 +1979,16 @@ $('#log').addEventListener('click', async e => {
     if (open && byId(Number(open.dataset.id))) { $('#dlgLog').close(); return openDetail(Number(open.dataset.id)); }
     if (e.target.closest('[data-act="rename"]')) {
       const name = (prompt('사용할 닉네임을 입력해 주세요.', myName(false)) || '').trim().slice(0, 20);
-      if (!name) return;
+      const old = myName(false);
+      if (!name || name === old) return;
+      const res = await api('POST', '/api/nickname', { from: old, to: name }); // 기존 방문·평가·연차 표시까지 새 닉네임으로 옮긴다
       LS.set('nickname', name);
+      const sk = LS.get('sikdae', null); if (sk && sk.nickname === old) LS.set('sikdae', { ...sk, nickname: name });
+      const lb = LS.get('logBtn', null); if (lb && lb.name === old) LS.set('logBtn', { ...lb, name });
       await loadVisits();
+      updateLogBtn();
       renderLog();
+      toast(res.moved ? `닉네임을 '${name}'(으)로 바꿨어요. 기록 ${res.moved}건도 함께 옮겼습니다.` : `닉네임을 '${name}'(으)로 바꿨어요.`);
     }
   } catch (err) { toast(err.message); }
 });
