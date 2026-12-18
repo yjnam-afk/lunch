@@ -1213,7 +1213,8 @@ function renderDetail(reviews) {
       <button class="btn small danger" data-act="delete">삭제</button>
       <button class="btn small" data-act="edit">정보 수정</button>
     </div>
-    </div><div class="d-col">
+    </div><div class="d-col ours">
+    <div class="ours-head"><span class="ours-chip">💬 우리 이야기</span><span class="ours-sub">우리가 남긴 평가와 방문 기록</span></div>
     ${visitBoxHtml(r)}
     <div class="d-section">
       <h3>${editing ? '내 평가 수정' : '평가 남기기'}</h3>

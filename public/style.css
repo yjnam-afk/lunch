@@ -1027,3 +1027,16 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 .went-auto { margin: 10px 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); word-break: keep-all; }
 .went-auto::before { content: '✓'; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-weight: 800; display: grid; place-items: center; }
 .d-section[hidden] { display: none; }
+
+/* 음식점 팝업: 왼쪽은 가게 정보, 오른쪽은 우리가 남긴 것 → 오른쪽을 따로 패널로 묶는다 */
+.d-col.ours { background: var(--bg); border-radius: var(--r-lg); padding: 18px; box-shadow: inset 0 0 0 1px var(--line); }
+.ours-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ours-chip { flex: none; font-size: 13px; font-weight: 800; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 6px 12px; white-space: nowrap; }
+.ours-sub { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.d-col.ours > .d-section:first-of-type { border-top: 0; padding-top: 0; }
+.d-col.ours .review, .d-col.ours .went li:not(.me), .d-col.ours .went-more, .d-col.ours .went-empty, .d-col.ours .visit-box { background: var(--card); }
+.d-col.ours .review-form:not(.editing) input, .d-col.ours .review-form:not(.editing) textarea { background: var(--card); }
+.d-col.ours .went-days i { background: var(--bg); }
+.d-col.ours .went li.me .went-days i { background: var(--card); }
+@media (min-width: 900px) { .d-col.ours { padding: 22px; margin-right: 0; } .ours-head { padding-right: 48px; } }
+@media (max-width: 560px) { .d-col.ours { padding: 16px 14px; } }
