@@ -1311,11 +1311,11 @@ function renderLog() {
 // 마지막으로 불러온 결과(잔액·사이트에 없는 식당 내역)는 이 기기에만 적어 둔다. 비밀번호는 어디에도 남기지 않는다.
 const sikdaeOn = () => { const sk = LS.get('sikdae', null); return !!(sk && sk.nickname === myName(false)); }; // 식권대장으로 로그인한 상태인지
 const sikdaeLive = () => { const sk = LS.get('sikdae', null); return sikdaeOn() && !!sk.token && !(sk.exp && sk.exp < Date.now()); }; // 로그인이 살아 있는지
-// 로그인해 둔 기기는 열 때마다 식권대장 내역을 알아서 새로 받는다 (10분에 한 번, 비밀번호 없이)
+// 로그인해 둔 기기는 사이트를 열 때·다시 볼 때·내 기록을 열 때마다 식권대장 내역을 알아서 새로 받는다 (1분 안에는 다시 받지 않음, 비밀번호 없이)
 let syncing = false;
 async function autoSync() {
   const sk = LS.get('sikdae', null);
-  if (syncing || !sikdaeLive() || Date.now() - sk.at < 10 * 60000) return;
+  if (syncing || !sikdaeLive() || Date.now() - sk.at < 60000) return;
   syncing = true;
   try {
     const r = await apiCall('POST', '/api/sikdae/sync', { token: sk.token, guid: sk.guid, nickname: sk.nickname });
@@ -1866,6 +1866,7 @@ $('#log').addEventListener('click', async e => {
 // ══════════ 시작 ══════════
 render();
 loadRestaurants().then(loadVisits).then(autoSync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
 (async () => {
   if (state.loc) {
     await loadWeather();
