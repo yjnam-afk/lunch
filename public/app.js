@@ -99,7 +99,9 @@ const state = {
   editReview: null,    // 수정 중인 평가
   editExtraTags: [],
   importItems: null,
-  visits: [],                          // 내 방문 기록 [{ restaurant_id, visited_on }]
+  visits: [],                          // 내 방문 기록 [{ restaurant_id, visited_on, amount }]
+  dayoffs: [],                         // 내 연차 날짜 ['2026-12-24', …]
+  logMonth: '',                        // 내 기록에서 보고 있는 달 'YYYY-MM'
   pref: params.get('pref') || LS.get('pref', 'mix'),         // 추천 방식: mix 골고루 | regular 단골 위주 | new 색다른 곳
   fVisit: '',
 };
@@ -129,8 +131,12 @@ function myName(ask) {
 }
 async function loadVisits() {
   const name = myName(false);
-  try { state.visits = name ? await api('GET', '/api/visits?nickname=' + encodeURIComponent(name)) : []; }
-  catch (e) { state.visits = []; toast(e.message); }
+  try {
+    [state.visits, state.dayoffs] = name ? await Promise.all([
+      api('GET', '/api/visits?nickname=' + encodeURIComponent(name)),
+      api('GET', '/api/dayoffs?nickname=' + encodeURIComponent(name)),
+    ]) : [[], []];
+  } catch (e) { state.visits = []; state.dayoffs = []; toast(e.message); }
   indexVisits();
   render();
   if ($('#dlgDetail').open && state.detailId) renderDetail(state.reviews);
@@ -829,7 +835,7 @@ function renderHero() {
   } else $('#headline').innerHTML = '오늘 점심,<br>뭐 먹지?';
   $('#subline').innerHTML = [
     `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
-    ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason)}</span>`,
+    ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason || ctx.mood.label)}</span>`,
     ctx.party && `<span>👥 ${esc(ctx.party.label)}</span>`,
     ctx.budget && `<span>💰 1인 ${budgetLabel(ctx.budget)} 이내</span>`,
   ].filter(Boolean).join('');
@@ -999,6 +1005,7 @@ async function loadRestaurants() {
   // 주소 끝에 #r12 처럼 붙이면 그 음식점을 바로 연다 (링크 공유용)
   const linked = location.hash.match(/^#r(\d+)$/);
   if (linked && byId(Number(linked[1]))) openDetail(Number(linked[1]));
+  if (location.hash === '#log' && myName(false)) loadVisits().then(openLog); // #log: 내 기록(식대) 바로 열기
 }
 
 // ══════════ 상세 / 평가 ══════════
@@ -1101,20 +1108,22 @@ function visitBoxHtml(r) {
   const vi = visitInfo.get(r.id);
   const today = todayKey();
   const went = vi && vi.dates.has(today);
+  const paid = (r._item && r._item.p) || (r._sig && !r._sig.side && r._sig.p) || r.price || '';
   const mine = vi ? `내 방문 ${vi.count}번 · 마지막 ${shortDate(vi.last)} (${agoText(vi.last)})` : '아직 안 가본 곳';
   return `<div class="visit-box">
     <button type="button" class="btn primary${went ? ' on' : ''}" data-act="visit">${went ? '✓ 오늘 다녀옴' : '오늘 여기서 먹었어요'}</button>
     <label class="hint" style="flex-direction:row;align-items:center;gap:6px;font-weight:500">다른 날 <input type="date" id="visitDate" max="${today}" value="${today}"></label>
+    <label class="hint" style="flex-direction:row;align-items:center;gap:6px;font-weight:500">쓴 금액 <input type="number" id="visitAmt" min="0" step="100" inputmode="numeric" value="${paid}" placeholder="원"></label>
     <span class="hint">${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
   </div>`;
 }
 
-async function toggleVisit(id, date) {
+async function toggleVisit(id, date, amount) {
   const name = myName(true);
   if (!name) return toast('닉네임이 필요합니다.');
   const vi = visitInfo.get(id);
   const had = !!(vi && vi.dates.has(date));
-  await api(had ? 'DELETE' : 'POST', `/api/restaurants/${id}/visits`, { nickname: name, date });
+  await api(had ? 'DELETE' : 'POST', `/api/restaurants/${id}/visits`, { nickname: name, date, amount });
   state.visits = await api('GET', '/api/visits?nickname=' + encodeURIComponent(name));
   indexVisits();
   await refreshOne(id);
@@ -1122,28 +1131,68 @@ async function toggleVisit(id, date) {
 }
 
 // ══════════ 내 기록 ══════════
+// 식대: 근무일 하루 1만원. 주말·공휴일·연차는 빠진다.
+const DAILY = 10000;
+const HOLIDAYS = new Set(('2026-12-25 2027-01-01 2027-02-08 2027-02-09 2027-03-01 2027-05-05 2027-05-13 2027-08-16 ' +
+  '2027-09-14 2027-09-15 2027-09-16 2027-10-04 2027-10-11 2027-12-27').split(' '));
+const pad2 = n => String(n).padStart(2, '0');
+function monthInfo(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const off = new Set(state.dayoffs), spent = new Map(), today = todayKey();
+  for (const v of state.visits) if (v.visited_on.startsWith(ym)) spent.set(v.visited_on, (spent.get(v.visited_on) || 0) + (v.amount || 0));
+  const cells = [];
+  let work = 0, leave = 0, left = 0, used = 0;
+  for (let d = 1, n = new Date(y, m, 0).getDate(); d <= n; d++) {
+    const key = ym + '-' + pad2(d), dow = new Date(y, m - 1, d).getDay();
+    const kind = dow === 0 || dow === 6 ? 'we' : HOLIDAYS.has(key) ? 'hol' : off.has(key) ? 'off' : 'work';
+    if (kind === 'work') { work++; if (key >= today && !spent.has(key)) left++; }
+    if (kind === 'off') leave++;
+    used += spent.get(key) || 0;
+    cells.push({ d, key, dow, kind, amt: spent.get(key), has: spent.has(key), today: key === today });
+  }
+  return { y, m, cells, work, leave, left, used, budget: work * DAILY, remain: work * DAILY - used };
+}
+function shiftMonth(ym, by) {
+  const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + by, 1);
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+}
+
 function renderLog() {
   const name = myName(false);
-  const places = visitInfo.size;
-  const month = todayKey().slice(0, 7);
-  const thisMonth = state.visits.filter(v => v.visited_on.startsWith(month)).length;
+  const ym = state.logMonth || (state.logMonth = todayKey().slice(0, 7));
+  const mi = monthInfo(ym);
+  const list = state.visits.filter(v => v.visited_on.startsWith(ym));
   const week = ['일', '월', '화', '수', '목', '금', '토'];
+  const cell = c => {
+    const txt = c.kind === 'off' ? '연차' : c.kind === 'hol' ? '공휴일' : c.has ? (c.amt ? c.amt.toLocaleString('ko-KR') : '방문') : '';
+    const cls = 'cal-d ' + c.kind + (c.has ? ' paid' : '') + (c.today ? ' today' : '');
+    return c.kind === 'work' || c.kind === 'off'
+      ? `<button type="button" class="${cls}" data-off="${c.key}" title="${c.kind === 'off' ? '연차 취소' : '연차로 표시'}"><i>${c.d}</i><em>${txt}</em></button>`
+      : `<span class="${cls}"><i>${c.d}</i><em>${txt}</em></span>`;
+  };
   $('#log').innerHTML = `
-    <div class="d-head"><div><span class="cat">방문 기록</span><h2>${esc(name)}</h2></div>
+    <div class="d-head"><div><span class="cat">내 기록</span><h2>${esc(name)}</h2></div>
       <button class="btn small" data-close>닫기</button></div>
+    <div class="cal-nav"><button class="btn small" data-month="-1" aria-label="이전 달">‹</button>
+      <b>${mi.y}년 ${mi.m}월</b>
+      <button class="btn small" data-month="1" aria-label="다음 달">›</button></div>
     <div class="log-stats">
-      <div><b>${state.visits.length}</b>전체 방문</div>
-      <div><b>${places}</b>가본 곳</div>
-      <div><b>${thisMonth}</b>이번 달</div>
+      <div><b>${mi.budget.toLocaleString('ko-KR')}</b>이번 달 식대</div>
+      <div><b>${mi.used.toLocaleString('ko-KR')}</b>쓴 금액</div>
+      <div class="${mi.remain < 0 ? 'over' : 'left'}"><b>${mi.remain.toLocaleString('ko-KR')}</b>남은 금액</div>
     </div>
-    ${state.visits.length ? `<ul class="log-list">${state.visits.slice(0, 80).map(v => {
+    <p class="hint">근무일 ${mi.work + mi.leave}일${mi.leave ? ` − 연차 ${mi.leave}일 = ${mi.work}일` : ''} × ${won(DAILY)}${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
+    <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
+    <p class="hint">평일 날짜를 누르면 <b>연차</b>로 표시되고 그날 식대가 빠집니다. 다시 누르면 취소됩니다.</p>
+    ${list.length ? `<ul class="log-list">${list.map(v => {
       const r = byId(v.restaurant_id);
       return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
         <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : state.closed && state.closed.has(v.restaurant_id) ? state.closed.get(v.restaurant_id) + ' (제휴 종료)' : '(삭제된 음식점)')}</button>
+        <button class="btn small amt" data-amt="${v.restaurant_id}|${v.visited_on}">${v.amount != null ? won(v.amount) : '금액 입력'}</button>
         <button class="btn small" data-unvisit="${v.restaurant_id}|${v.visited_on}">지우기</button></li>`;
-    }).join('')}</ul>` : '<p class="hint">아직 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
+    }).join('')}</ul>` : '<p class="hint">이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
     <div class="dlg-actions"><button class="btn small" data-act="rename">닉네임 바꾸기</button></div>
-    <p class="hint">기록은 닉네임으로 구분합니다. 다른 기기에서도 같은 닉네임을 쓰면 이어집니다.</p>`;
+    <p class="hint">기록은 닉네임으로 구분합니다. 다른 기기에서도 같은 닉네임을 쓰면 이어집니다. 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
 }
 function openLog() {
   if (!myName(true)) return;
@@ -1192,7 +1241,7 @@ $('#detail').addEventListener('click', async e => {
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'visit') {
-      await toggleVisit(id, ($('#visitDate') && $('#visitDate').value) || todayKey());
+      await toggleVisit(id, ($('#visitDate') && $('#visitDate').value) || todayKey(), $('#visitAmt') ? $('#visitAmt').value : '');
       return renderDetail(state.reviews);
     }
     if (act === 'edit') { $('#dlgDetail').close(); openEdit(id); }
@@ -1544,6 +1593,28 @@ $('#log').addEventListener('click', async e => {
       await toggleVisit(Number(id), date);
       return renderLog();
     }
+    const mv = e.target.closest('[data-month]');
+    if (mv) { state.logMonth = shiftMonth(state.logMonth, Number(mv.dataset.month)); return renderLog(); }
+    const off = e.target.closest('[data-off]');
+    if (off) {
+      const date = off.dataset.off, had = state.dayoffs.includes(date);
+      await api(had ? 'DELETE' : 'POST', '/api/dayoffs', { nickname: myName(false), date });
+      state.dayoffs = had ? state.dayoffs.filter(d => d !== date) : [...state.dayoffs, date];
+      toast(had ? `${shortDate(date)} 연차를 취소했습니다.` : `${shortDate(date)} 연차로 표시했습니다.`);
+      return renderLog();
+    }
+    const amt = e.target.closest('[data-amt]');
+    if (amt) {
+      const [id, date] = amt.dataset.amt.split('|');
+      const cur = state.visits.find(v => v.restaurant_id === Number(id) && v.visited_on === date);
+      const val = prompt(`${shortDate(date)}에 쓴 금액(원)`, cur && cur.amount != null ? cur.amount : '');
+      if (val == null || !/\d/.test(val)) return;
+      const name = myName(false);
+      await api('POST', `/api/restaurants/${id}/visits`, { nickname: name, date, amount: val });
+      state.visits = await api('GET', '/api/visits?nickname=' + encodeURIComponent(name));
+      indexVisits();
+      return renderLog();
+    }
     if (open && byId(Number(open.dataset.id))) { $('#dlgLog').close(); return openDetail(Number(open.dataset.id)); }
     if (e.target.closest('[data-act="rename"]')) {
       const name = (prompt('사용할 닉네임을 입력해 주세요.', myName(false)) || '').trim().slice(0, 20);
@@ -1578,9 +1649,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { /* 지원 안 함 */ } };
 
 // 이모지가 사방으로 튀는 효과
-function burst(el, emojis, count = 10) {
+function burst(el, emojis, count = 10, at) {
   if (calm || !el) return;
-  const box = el.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+  // 누른 버튼이 다시 그려져 사라졌으면 누른 자리를 쓴다
+  const box = el.getBoundingClientRect(), gone = !el.isConnected || (!box.width && !box.height);
+  if (gone && !at) return;
+  const cx = gone ? at.clientX : box.left + box.width / 2, cy = gone ? at.clientY : box.top + box.height / 2;
   for (let i = 0; i < count; i++) {
     const s = document.createElement('span');
     s.className = 'particle';
@@ -1611,15 +1685,15 @@ document.addEventListener('pointerdown', e => {
 // 기분을 고르면 그 이모지가 튄다 / 방문 체크·평가 등록은 축하 / 주사위는 음식이 쏟아진다
 document.addEventListener('click', e => {
   const mood = e.target.closest('.mood');
-  if (mood) { burst(mood, [mood.querySelector('span').textContent], 7); buzz(8); }
+  if (mood) { burst(mood, [mood.querySelector('span').textContent], 7, e); buzz(8); }
   const visit = e.target.closest('[data-act="visit"]');
-  if (visit && !visit.classList.contains('on')) { burst(visit, ['🎉', '✨', '🍚', '👍', '😋'], 14); buzz([10, 40, 10]); }
-  if (e.target.closest('#btnShuffle')) { burst(e.target.closest('#btnShuffle'), ['🎲', '🍜', '🍣', '🍔', '🥘', '🍛'], 9); buzz(12); }
+  if (visit && !visit.classList.contains('on')) { burst(visit, ['🎉', '✨', '🍚', '👍', '😋'], 14, e); buzz([10, 40, 10]); }
+  if (e.target.closest('#btnShuffle')) { burst(e.target.closest('#btnShuffle'), ['🎲', '🍜', '🍣', '🍔', '🥘', '🍛'], 9, e); buzz(12); }
   const star = e.target.closest('[data-star]');
   if (star) {
     const n = Number(star.dataset.star), label = document.getElementById('starLabel');
     if (label) { label.textContent = STAR_WORDS[n]; label.classList.remove('show'); void label.offsetWidth; label.classList.add('show'); }
-    if (n === 5) burst(star, ['⭐', '🤩', '✨'], 8);
+    if (n === 5) burst(star, ['⭐', '🤩', '✨'], 8, e);
     buzz(6);
   }
   // 헤드라인의 음식 이모지를 누르면 다른 추천 (숨은 기능)
@@ -1668,9 +1742,9 @@ new MutationObserver(() => {
   if (calm) return;
   for (const b of $('#log').querySelectorAll('.log-stats b:not([data-done])')) {
     b.dataset.done = '1';
-    const to = Number(b.textContent) || 0, t0 = performance.now();
+    const to = Number(b.textContent.replace(/,/g, '')) || 0, t0 = performance.now();
     if (to < 2) continue;
-    const tick = t => { const k = Math.min(1, (t - t0) / 600); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(tick); };
+    const tick = t => { const k = Math.min(1, (t - t0) / 600); b.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))).toLocaleString('ko-KR'); if (k < 1) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   }
 }).observe($('#log'), { childList: true });
