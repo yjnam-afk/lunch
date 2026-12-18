@@ -577,3 +577,10 @@ textarea { resize: vertical; }
 .sig-box.today .sig-chip { background: var(--ink); color: var(--card); }
 .card .menus b { color: var(--ink); font-weight: 750; }
 .card .menus .sig-price { color: var(--ink); font-weight: 600; }
+.pick .sig-chip { font-size: 10.5px; padding: 2px 6px; }
+.pick .sig-chip.today { background: rgba(255, 255, 255, .92); color: #111; }
+.more-menus { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--ink); }
+.more-menus li { display: flex; justify-content: space-between; gap: 10px; }
+.more-menus li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .82; }
+.more-menus li b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .82; }
+.card .menus { font-size: 14px; }

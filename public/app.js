@@ -645,7 +645,8 @@ function render() {
         <div class="pick-body">
           <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
-          ${r._item ? `<span class="pick-menu">${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
+          ${r._sig ? `<span class="pick-menu"><span class="sig-chip">대표</span>${esc(r._sig.n)}${r._sig.p ? ` <b>${won(r._sig.p)}</b>` : ''}</span>` : ''}
+          ${r._item && (!r._sig || r._item.n !== r._sig.n) ? `<span class="pick-menu"><span class="sig-chip today">오늘 추천</span>${esc(r._item.n)}${r._item.p ? ` <b>${won(r._item.p)}</b>` : ''}</span>` : ''}
           ${ctx.party && ctx.party.n > 1 && r._item && r._item.p && !SHARE_ITEM.test(r._item.n) ? `<span class="pick-total">${ctx.party.n === 6 ? '5명' : ctx.party.n === 4 ? '4명' : '2명'} 기준 약 ${won(r._item.p * (ctx.party.n === 6 ? 5 : ctx.party.n))}</span>` : ''}
           <span class="why">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</span>
         </div>
@@ -709,7 +710,8 @@ function renderList() {
         <div class="card-body">
           <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
           <div class="rating">${ratingHtml(r)}</div>
-          ${r._sig ? `<div class="menus"><span class="sig-chip">대표</span><b>${esc(r._sig.n)}</b>${r._sig.p ? ` <span class="sig-price">${won(r._sig.p)}</span>` : ''}${r._menus.length > 1 ? `<span class="rest"> · ${esc(r._menus.slice(1).join(', '))}</span>` : ''}</div>` : ''}
+          ${r._sig ? `<div class="menus"><span class="sig-chip">대표</span><b>${esc(r._sig.n)}</b>${r._sig.p ? ` <span class="sig-price">${won(r._sig.p)}</span>` : ''}</div>` : ''}
+          ${r._items.length > 1 ? `<ul class="more-menus">${r._items.slice(1, 4).map(m => `<li><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul>` : ''}
           ${meta ? `<div class="meta">${meta}</div>` : ''}
           ${tagsHtml(r, 4)}
         </div>
