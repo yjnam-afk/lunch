@@ -1229,8 +1229,7 @@ function renderDetail(reviews) {
         <div class="dlg-actions">${editing ? '<button type="button" class="btn" data-act="cancel-edit">취소</button>' : ''}<button class="btn primary">${editing ? '수정 저장' : '평가 등록'}</button></div>
       </form>
     </div>
-    ${visitorsHtml()}
-    <div class="d-section">
+    <div class="d-section"${reviews && !reviews.length ? ' hidden' : ''}>
       <h3>우리 평가 ${reviews ? reviews.length : ''}</h3>
       <div id="reviews">${reviews == null ? '<p class="hint">불러오는 중…</p>'
         : reviews.length ? reviews.map(v => `
@@ -1243,6 +1242,7 @@ function renderDetail(reviews) {
           </div>`).join('')
         : '<p class="hint">첫 평가를 남겨 주세요.</p>'}</div>
     </div>
+    ${visitorsHtml()}
     </div></div>`;
 }
 

@@ -1026,3 +1026,4 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 .went-empty { background: var(--card-2); border-radius: var(--r-md); padding: 14px; font-size: 13px; color: var(--muted); text-align: center; }
 .went-auto { margin: 10px 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); word-break: keep-all; }
 .went-auto::before { content: '✓'; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 10px; font-weight: 800; display: grid; place-items: center; }
+.d-section[hidden] { display: none; }
