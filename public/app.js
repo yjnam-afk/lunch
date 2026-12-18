@@ -162,7 +162,7 @@ for (const d of DISHES) {
 const dishByKey = Object.fromEntries(DISHES.map(d => [d.key, d]));
 // 여럿이 시켜야 하는 메뉴 (혼자일 때는 추천 메뉴에서 뺀다)
 // 식사가 아닌 곁들임 메뉴: 메뉴 종류 판단과 '오늘 먹을 메뉴'에서 뺀다
-const SIDE_ITEM = /꽃빵|해쉬|해시브라운|감자튀김|후렌치|프렌치프라이|치즈스틱|너겟|사이드|토핑|추가|사리$|공기밥|소스|음료|콜라|사이다|맥주|소주|하이볼|디저트|아이스크림|\(\d+\s*(개|pcs|조각|p)\)/i;
+const SIDE_ITEM = /라떼|아메리카노|커피|에이드|스무디|주스|쉐이크|밀크티|꽃빵|해쉬|해시브라운|감자튀김|후렌치|프렌치프라이|치즈스틱|너겟|사이드|토핑|추가|사리$|공기밥|소스|음료|콜라|사이다|맥주|소주|하이볼|디저트|아이스크림|\(\d+\s*(개|pcs|조각|p)\)/i;
 const SHARE_ITEM = /[2-9]\s*인|\((중|대|특대|中|大)\)|한\s*마리|반\s*마리|세트|모둠|모듬|전골|플래터/;
 
 // 화면에 보이는 태그 (직접 달 수도 있다)
@@ -198,6 +198,12 @@ function decorate(r) {
   r._sig = r._items[0] || null; // 대표 메뉴: 메뉴판 맨 앞의 식사 메뉴
   const text = `${r._name} ${(mainItems.length ? mainItems : r._items).map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(text));
+  const mainsForShare = mainItems.length ? mainItems : r._items;
+  r._strength = new Map(r._dishes.map(d => {
+    if (d.re.test(r._name) || (mainsForShare[0] && d.re.test(mainsForShare[0].n)) || !mainsForShare.length) return [d.key, 1];
+    const share = mainsForShare.filter(m => d.re.test(m.n)).length / mainsForShare.length;
+    return [d.key, Math.max(0.3, Math.min(1, 0.3 + share * 2.3))];
+  }));
   r._manual = splitList(r.tags);
   const attrs = new Set(r._dishes.flatMap(d => d.attrs));
   if (/한식/.test(r.category)) attrs.add('한식');
@@ -367,6 +373,7 @@ function buildContext() {
   if (ctx.party) for (const [attr, w] of Object.entries(ctx.party.w)) add(attr, w, w > 0 ? ctx.party.reason : null);
   ctx.budget = state.budget || null;
   ctx.pref = state.pref;
+  ctx.recentTop = recentTops();
   // 내가 지금까지 먹어 본 메뉴 종류 (색다른 곳 추천에 쓴다)
   ctx.eaten = new Map();
   for (const [id, info] of visitInfo) {
@@ -400,7 +407,7 @@ function attrScore(attrs, ctx) {
   }
   // 날씨와 기분에 둘 다 맞는 메뉴를 한쪽만 맞는 메뉴보다 앞세운다
   if (ctx.mood && by.mood > 0) s += by.weather > 0 ? 1.6 : by.weather < 0 ? -1 : 0;
-  return { s, why };
+  return { s, why, by };
 }
 
 function jitter(id) {
@@ -425,7 +432,7 @@ function scoreOf(r, ctx) {
   const n = r.review_count, avg = r.rating_avg ?? 0;
   const nv = naverPoint(r);
   let s;
-  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 2.2;
+  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 1.5;
   else {
     const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
     s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw) - 0.4;
@@ -433,9 +440,14 @@ function scoreOf(r, ctx) {
 
   // 2) 오늘 상황과 이 집 메뉴가 얼마나 맞는지
   let best = null, why = [];
-  const scored = r._dishes.map(d => ({ d, ...attrScore(d.attrs, ctx) })).sort((a, b) => b.s - a.s);
+  let fit = { weather: 0, day: 0, mood: 0 };
+  const scored = r._dishes.map(d => {
+    const a = attrScore(d.attrs, ctx), k = r._strength.get(d.key) || 1;
+    // 주력이 아닌 메뉴는 좋은 점수를 그만큼 깎는다
+    return { d, why: a.why, s: a.s > 0 ? a.s * k : a.s, by: { weather: a.by.weather * k, day: a.by.day * k, mood: a.by.mood * k } };
+  }).sort((a, b) => b.s - a.s);
   if (scored.length) {
-    best = scored[0].d;
+    best = scored[0].d; fit = scored[0].by;
     s += scored[0].s + (scored[1] ? scored[1].s * 0.25 : 0);
     why = scored[0].why;
     const extra = attrScore(r._manual.filter(t => !best.attrs.includes(t)), ctx); // 직접 단 태그
@@ -444,6 +456,9 @@ function scoreOf(r, ctx) {
     const a = attrScore(r._attrs, ctx);
     s += a.s * 0.6 - 1.2; why = a.why;
   }
+  // 어제·그제 1순위였던 집은 잠시 쉬게 해서 매일 같은 집이 나오지 않게 한다
+  const shownAgo = ctx.recentTop && ctx.recentTop.get(r.id);
+  if (shownAgo) s -= shownAgo === 1 ? 2.2 : shownAgo === 2 ? 1.4 : 0.7;
 
   // 3) 거리, 가격
   const walk = r._walk;
@@ -520,24 +535,49 @@ function scoreOf(r, ctx) {
   let item = null;
   if (best) item = from.find(m => best.re.test(m.n)) || null;
   if (!item) item = from[0] || (ctx.budget ? null : r._items[0]) || null;
-  return { score: s, reasons: labels.slice(0, 3), best, item };
+  return { score: s, reasons: labels.slice(0, 3), best, item, fit, inBudget: !ctx.budget || budgetWhy.length > 0 };
 }
 
-// 추천 카드: 같은 종류 음식만 나오지 않도록 섞는다
+// 추천 카드: 점수 순으로 5개를 뽑지 않고, 서로 다른 관점(종합·날씨·기분/요일·가깝고 알뜰·새로운 곳)에서 한 곳씩 고른다
 function pickTop(count) {
-  const sorted = state.restaurants.filter(r => r._lunch).sort((a, b) => b._score - a._score);
-  const picks = [], used = new Map();
-  for (const limit of [1, 2, 99]) {
-    for (const r of sorted) {
-      if (picks.length >= count) break;
-      if (picks.includes(r)) continue;
-      const k = r._best ? r._best.key : r.category;
-      if ((used.get(k) || 0) >= limit) continue;
-      used.set(k, (used.get(k) || 0) + 1);
-      picks.push(r);
+  const ctx = state.ctx;
+  const pool = state.restaurants.filter(r => r._lunch).sort((a, b) => b._score - a._score);
+  if (!pool.length) return [];
+  const floor = pool[0]._score - 7; // 너무 안 맞는 집은 어떤 관점으로도 뽑지 않는다
+  const picks = [], kinds = new Set();
+  const kindOf = r => (r._best ? r._best.key : r.category);
+  const take = (role, value, ok = () => true) => {
+    if (picks.length >= count) return;
+    let best = null, bestV = -Infinity;
+    for (const r of pool) {
+      if (picks.includes(r) || r._score < floor || !ok(r)) continue;
+      const v = value(r) - (kinds.has(kindOf(r)) ? 2.5 : 0); // 같은 종류 음식은 피한다
+      if (v > bestV) { best = r; bestV = v; }
     }
-  }
-  return picks.sort((a, b) => b._score - a._score);
+    if (best) { best._role = role; picks.push(best); kinds.add(kindOf(best)); }
+  };
+  take('오늘의 1순위', r => r._score);
+  if (ctx.phrase !== '오늘 점심은') take('날씨 맞춤', r => r._score + r._fit.weather * 1.5, r => r._fit.weather > 0.8);
+  if (ctx.mood && MOOD_ADVERB[ctx.mood.key]) take('기분 맞춤', r => r._score + r._fit.mood * 1.5, r => r._fit.mood > 0.8);
+  else take(ctx.day.name + ' 테마', r => r._score + r._fit.day * 2, r => r._fit.day > 0.5);
+  take('가깝고 알뜰', r => r._score - (r._walk || 0) * 0.5 - (r.price || 12000) / 2500, r => r._walk != null && r._walk <= 6 && r._inBudget && r.price != null);
+  if (visitInfo.size) take('안 가본 곳', r => r._score + (r._new ? 1.5 : 0), r => !visitInfo.has(r.id));
+  else take('인기 맛집', r => r._score + Math.log10(1 + nvCount(r)) * 1.5, r => nvCount(r) >= 300);
+  for (const r of pool) { if (picks.length >= count) break; if (!picks.includes(r) && !kinds.has(kindOf(r))) { r._role = '이런 곳도'; picks.push(r); kinds.add(kindOf(r)); } }
+  for (const r of pool) { if (picks.length >= count) break; if (!picks.includes(r)) { r._role = '이런 곳도'; picks.push(r); } }
+  return picks;
+}
+
+// 최근 며칠 1순위로 보여 준 집 (이 기기 기준)
+function recentTops() {
+  const today = todayKey(), map = new Map();
+  for (const t of LS.get('tops', [])) { const ago = daysSince(t.d); if (t.d !== today && ago >= 1 && ago <= 3) map.set(t.id, Math.min(ago, map.get(t.id) || 9)); }
+  return map;
+}
+function rememberTop(r) {
+  const today = todayKey(), tops = LS.get('tops', []).filter(t => daysSince(t.d) <= 5);
+  if (!r || tops.some(t => t.d === today)) return;
+  tops.push({ d: today, id: r.id }); LS.set('tops', tops);
 }
 
 // ══════════ 그리기 ══════════
@@ -650,9 +690,10 @@ function render() {
   for (const r of state.restaurants) {
     r._walk = walkOf(r);
     const s = scoreOf(r, ctx);
-    r._score = s.score; r._reasons = s.reasons; r._best = s.best; r._item = s.item;
+    r._score = s.score; r._reasons = s.reasons; r._best = s.best; r._item = s.item; r._fit = s.fit; r._inBudget = s.inBudget; r._role = '';
   }
   const picks = state.picks = pickTop(5);
+  if (state.loaded && !state.shuffle && ['ok', 'error', 'noloc'].includes(state.weatherState)) rememberTop(picks[0]);
   renderHero();
 
   // 추천 카드
@@ -661,7 +702,7 @@ function render() {
     ? picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
-        <div class="pick-top"><span class="rank">${i + 1}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
+        <div class="pick-top"><span class="rank">${i + 1}</span><span class="role">${esc(r._role || '')}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
         <div class="pick-body">
           <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
