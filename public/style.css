@@ -937,3 +937,19 @@ button.cal-d:active { transform: scale(.94); }
 /* 단골집 딱지는 모두 같은 높이로 (그림·숫자가 없는 '더 보기'도 같게) */
 .regular { min-height: 40px; box-sizing: border-box; }
 .regular.more { color: var(--muted); font-weight: 700; padding: 8px 16px; justify-content: center; }
+
+/* 달력 안내: 글자만 덜렁 두지 않고 상자에 담아, 줄마다 한 가지씩 (줄 중간에서 끊기지 않게) */
+.cal-tip { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-md); background: var(--card-2); font-size: 13px; }
+.tip-row { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; }
+.tip-k { flex: none; width: 6.2em; font-size: 12px; font-weight: 700; color: var(--muted); }
+.tip-row b { font-weight: 800; }
+.tip-steps { display: inline-flex; align-items: center; gap: 6px; }
+.tip-steps i { font-style: normal; font-size: 12px; font-weight: 750; padding: 3px 9px; border-radius: 999px; background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--muted); }
+.tip-steps i + i { position: relative; margin-left: 12px; }
+.tip-steps i + i::before { content: '›'; position: absolute; left: -13px; top: 50%; transform: translateY(-52%); color: var(--muted); font-weight: 600; }
+.tip-steps .k0 { background: var(--ink); color: var(--bg); box-shadow: none; }
+.tip-steps .k1 { background: #2f6fed; color: #fff; box-shadow: none; }
+.tip-steps .k2 { background: #0f9d76; color: #fff; box-shadow: none; }
+@media (max-width: 380px) { .tip-k { width: auto; } .tip-steps { gap: 4px; } .tip-steps i { padding: 3px 7px; } }
+/* 안내 글은 낱말 중간에서 줄이 바뀌지 않게 */
+.hint { word-break: keep-all; text-wrap: pretty; }

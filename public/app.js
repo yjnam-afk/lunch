@@ -1301,7 +1301,10 @@ function renderLog() {
       <div class="log-sec-head"><h3>달력</h3>
         <div class="legend"><span class="lg-paid">식사</span><span class="lg-k0">연차</span><span class="lg-k1">외근</span><span class="lg-k2">출장</span></div></div>
       <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
-      <p class="hint">평일을 누를 때마다 연차 → 외근 → 출장 → 지움으로 바뀝니다. 표시한 날은 하루 ${won(DAILY)}씩 남겨야 하는 돈으로 잡힙니다.</p>
+      <div class="cal-tip">
+        <div class="tip-row"><span class="tip-k">평일을 누르면</span><span class="tip-steps"><i class="k0">연차</i><i class="k1">외근</i><i class="k2">출장</i><i>지움</i></span></div>
+        <div class="tip-row"><span class="tip-k">표시한 날은</span><span>하루 <b>${won(DAILY)}</b>씩 남겨 둬요</span></div>
+      </div>
     </section>
     <section class="log-sec">
       <div class="log-sec-head"><h3>${mi.m}월 식사 <span class="count">${list.length}</span></h3></div>
@@ -1312,7 +1315,7 @@ function renderLog() {
           ${v.sikdae ? `<span class="amt sk" title="식권대장 결제 내역">${won(v.amount || 0)}</span>`
             : `<button type="button" class="amt${v.amount == null ? ' empty' : ''}" data-amt="${v.restaurant_id}|${v.visited_on}" title="금액 고치기">${v.amount != null ? won(v.amount) : '금액 입력'}</button>
           <button type="button" class="del" data-unvisit="${v.restaurant_id}|${v.visited_on}" aria-label="기록 지우기" title="기록 지우기">✕</button>`}</li>`;
-      }).join('')}</ul>` : '<p class="hint">이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
+      }).join('')}</ul>` : `<p class="hint">${sikdaeOn() ? '이 달 결제 내역이 없습니다.' : '이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.'}</p>`}
     </section>
     <p class="hint log-foot">식권대장으로 로그인하면 어느 기기에서든 같은 기록이 보입니다 · 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
 }
