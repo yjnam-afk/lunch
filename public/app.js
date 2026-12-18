@@ -1250,13 +1250,20 @@ function renderDetail(reviews) {
 function visitorsHtml() {
   const list = state.visitors;
   if (!list || !list.length) return '';
+  // 한 사람당 한 줄로 묶는다: 몇 번 왔는지 · 마지막으로 온 날 · 최근 날짜 몇 개
   const me = myName(false), week = ['일', '월', '화', '수', '목', '금', '토'];
-  const people = new Set(list.map(v => v.nickname)).size;
+  const day = d => `${shortDate(d)} ${week[new Date(d + 'T00:00:00').getDay()]}`;
+  const by = new Map();
+  for (const v of list) { if (!by.has(v.nickname)) by.set(v.nickname, []); by.get(v.nickname).push(v.visited_on); }
+  const people = [...by].sort((a, b) => (b[0] === me) - (a[0] === me) || (a[1][0] < b[1][0] ? 1 : a[1][0] > b[1][0] ? -1 : b[1].length - a[1].length));
+  const SHOW = 8, DAYS = 4; // 날짜는 휴대폰에서도 한 줄에 들어가는 만큼만
+  const row = ([name, days], i) => `<li class="${name === me ? 'me' : ''}"${i >= SHOW ? ' hidden' : ''}>
+      <div class="went-top"><b>${esc(name)}</b>${name === me ? '<em>나</em>' : ''}<span class="went-n">${days.length}번</span><span class="went-last">마지막 ${agoText(days[0])}</span></div>
+      <div class="went-days">${days.slice(0, DAYS).map(d => `<i>${day(d)}</i>`).join('')}</div></li>`;
   return `<div class="d-section">
-    <h3>다녀온 기록 ${list.length}<small class="hint" style="margin-left:8px">${people}명</small></h3>
-    <ul class="went-list">${list.slice(0, 12).map(v => `<li${v.nickname === me ? ' class="me"' : ''}>
-      <b>${esc(v.nickname)}</b><span>${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]}) · ${agoText(v.visited_on)}</span></li>`).join('')}</ul>
-    ${list.length > 12 ? `<p class="hint">최근 12개만 보여 줍니다.</p>` : ''}
+    <h3>다녀온 기록<small class="went-sum"><b>${people.length}</b>명 · <b>${list.length}</b>번</small></h3>
+    <ul class="went">${people.map(row).join('')}</ul>
+    ${people.length > SHOW ? `<button type="button" class="went-more" data-act="went-more">${people.length - SHOW}명 더 보기</button>` : ''}
   </div>`;
 }
 
@@ -2117,3 +2124,11 @@ new MutationObserver(() => {
 
 // 식권 사용 시간 안내는 1분마다 새로 쓴다
 setInterval(() => { const el = document.getElementById('vch'); if (el) el.innerHTML = voucherHtml(); }, 60000);
+
+// 다녀온 기록: 나머지 사람 펼치기
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act="went-more"]');
+  if (!b) return;
+  b.previousElementSibling.querySelectorAll('li[hidden]').forEach(li => { li.hidden = false; });
+  b.remove();
+});

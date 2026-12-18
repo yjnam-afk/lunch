@@ -1006,3 +1006,20 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 /* 아이폰 사파리: 줄 균형 맞추기를 끈다 (등장 중에 줄바꿈 위치가 흔들리지 않게) */
 @supports (-webkit-touch-callout: none) { .headline { text-wrap: wrap; } }
 .headline { word-break: keep-all; }
+
+/* 다녀온 기록: 한 사람당 한 줄 (이름 · 횟수 · 마지막 방문 / 최근 날짜) */
+.went-sum { margin-left: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.went-sum b { color: var(--ink); font-weight: 800; }
+.went { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.went li { background: var(--card-2); border-radius: var(--r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.went li[hidden] { display: none; }
+.went li.me { background: var(--accent-soft); }
+.went-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.went-top b { font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.went-top em { flex: none; font-style: normal; font-size: 11px; font-weight: 800; color: #fff; background: var(--accent); border-radius: 999px; padding: 2px 7px; }
+.went-n { flex: none; font-size: 13px; font-weight: 750; color: var(--accent); }
+.went-last { flex: none; margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.went-days { display: flex; flex-wrap: wrap; gap: 5px; }
+.went-days i { font-style: normal; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); background: var(--card); border-radius: 999px; padding: 4px 9px; }
+.went-days i.more { background: none; color: var(--muted); padding-left: 3px; }
+.went-more { margin-top: 8px; width: 100%; border: 0; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); background: var(--card-2); border-radius: var(--r-md); padding: 10px; cursor: pointer; }
