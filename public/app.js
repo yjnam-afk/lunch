@@ -1682,7 +1682,28 @@ $('#prefs').addEventListener('click', e => {
 });
 $('#fVisit').addEventListener('change', e => { state.fVisit = e.target.value; refilter(); });
 $('#mine').addEventListener('click', openCard);
-$('#btnLog').addEventListener('click', openLog);
+// 처음 온 사람에게 '내 기록'이 뭔지 알려 주는 말풍선 (한 번 닫으면 다시 안 뜬다)
+function closeCoach() {
+  if ($('#coach').hidden) return;
+  $('#coach').hidden = true;
+  document.body.classList.remove('has-coach');
+  LS.set('coachLog', 1);
+}
+if (params.get('tip') || (!myName(false) && !LS.get('coachLog', 0))) {
+  setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    $('#coach').hidden = false;
+    document.body.classList.add('has-coach');
+    document.body.classList.remove('nav-hide');
+  }, 1400);
+}
+$('#coach').addEventListener('click', e => {
+  const act = e.target.closest('[data-coach]');
+  if (!act) return;
+  closeCoach();
+  if (act.dataset.coach === 'go') openLog();
+});
+$('#btnLog').addEventListener('click', () => { closeCoach(); openLog(); });
 $('#log').addEventListener('click', async e => {
   const un = e.target.closest('[data-unvisit]');
   const open = e.target.closest('[data-id]');
@@ -1832,7 +1853,7 @@ addEventListener('scroll', () => {
   const y = Math.max(0, scrollY), cl = document.body.classList;
   cl.toggle('scrolled', y > 8);
   if (y < 80) cl.remove('nav-hide');
-  else if (y > lastY + 6) cl.add('nav-hide');
+  else if (y > lastY + 6) { if (!cl.contains('has-coach')) cl.add('nav-hide'); }
   else if (y < lastY - 6) cl.remove('nav-hide');
   else return;
   lastY = y;
