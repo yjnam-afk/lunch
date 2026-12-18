@@ -1024,14 +1024,15 @@ async function openDetail(id) {
   state.detailId = id;
   state.editReview = null;
   state.reviews = null;
+  state.visitors = null;
   draftRating = 0;
   renderDetail(null);
   const dlg = $('#dlgDetail');
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
   try {
-    const reviews = await api('GET', `/api/restaurants/${id}/reviews`);
-    if (state.detailId === id) { state.reviews = reviews; renderDetail(reviews); }
+    const [reviews, visitors] = await Promise.all([api('GET', `/api/restaurants/${id}/reviews`), api('GET', `/api/restaurants/${id}/visits`)]);
+    if (state.detailId === id) { state.reviews = reviews; state.visitors = visitors; renderDetail(reviews); }
   } catch (e) { toast(e.message); }
 }
 
@@ -1091,6 +1092,7 @@ function renderDetail(reviews) {
         <div class="dlg-actions">${editing ? '<button type="button" class="btn" data-act="cancel-edit">취소</button>' : ''}<button class="btn primary">${editing ? '수정 저장' : '평가 등록'}</button></div>
       </form>
     </div>
+    ${visitorsHtml()}
     <div class="d-section">
       <h3>우리 평가 ${reviews ? reviews.length : ''}</h3>
       <div id="reviews">${reviews == null ? '<p class="hint">불러오는 중…</p>'
@@ -1105,6 +1107,20 @@ function renderDetail(reviews) {
         : '<p class="hint">첫 평가를 남겨 주세요.</p>'}</div>
     </div>
     </div></div>`;
+}
+
+// 다녀온 기록: 누가 언제 갔는지 (평가처럼 모두에게 보인다)
+function visitorsHtml() {
+  const list = state.visitors;
+  if (!list || !list.length) return '';
+  const me = myName(false), week = ['일', '월', '화', '수', '목', '금', '토'];
+  const people = new Set(list.map(v => v.nickname)).size;
+  return `<div class="d-section">
+    <h3>다녀온 기록 ${list.length}<small class="hint" style="margin-left:8px">${people}명</small></h3>
+    <ul class="went-list">${list.slice(0, 12).map(v => `<li${v.nickname === me ? ' class="me"' : ''}>
+      <b>${esc(v.nickname)}</b><span>${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]}) · ${agoText(v.visited_on)}</span></li>`).join('')}</ul>
+    ${list.length > 12 ? `<p class="hint">최근 12개만 보여 줍니다.</p>` : ''}
+  </div>`;
 }
 
 function visitBoxHtml(r) {
@@ -1146,18 +1162,19 @@ function monthInfo(ym) {
   for (const v of state.visits) if (v.visited_on.startsWith(ym)) spent.set(v.visited_on, (spent.get(v.visited_on) || 0) + (v.amount || 0));
   const cells = [];
   let work = 0, leave = 0, left = 0, used = 0;
+  const kinds = {};
   for (let d = 1, n = new Date(y, m, 0).getDate(); d <= n; d++) {
     const key = ym + '-' + pad2(d), dow = new Date(y, m - 1, d).getDay();
-    const kind = dow === 0 || dow === 6 ? 'we' : HOLIDAYS.has(key) ? 'hol' : off[key] ? 'off' : 'work';
+    const kind = dow === 0 || dow === 6 ? 'we' : HOLIDAYS.has(key) ? 'hol' : off[key] && !spent.has(key) ? 'off' : 'work';
     if (kind === 'work') { work++; if (key >= today && !spent.has(key)) left++; }
-    if (kind === 'off') leave++;
+    if (kind === 'off') { leave++; kinds[off[key]] = (kinds[off[key]] || 0) + 1; }
     used += spent.get(key) || 0;
     cells.push({ d, key, dow, kind, off: off[key], amt: spent.get(key), has: spent.has(key), today: key === today });
   }
   // 식대: 직접 정한 금액이 있으면 그 금액에서 연차만큼 빼고, 없으면 근무일 × 1만원
   const set = state.budgets[ym], base = set != null ? set : (work + leave) * DAILY;
   const budget = Math.max(0, base - leave * DAILY);
-  return { y, m, cells, work, leave, left, used, set, base, budget, remain: budget - used };
+  return { y, m, cells, work, leave, kinds, left, used, set, base, hold: base - budget, budget, remain: budget - used };
 }
 function shiftMonth(ym, by) {
   const [y, m] = ym.split('-').map(Number), d = new Date(y, m - 1 + by, 1);
@@ -1174,6 +1191,7 @@ function renderLog() {
     const txt = c.kind === 'off' ? c.off : c.kind === 'hol' ? '공휴일' : c.has ? (c.amt ? c.amt.toLocaleString('ko-KR') : '방문') : '';
     const next = OFF_KINDS[OFF_KINDS.indexOf(c.off) + 1];
     const cls = 'cal-d ' + c.kind + (c.kind === 'off' ? ' k' + OFF_KINDS.indexOf(c.off) : '') + (c.has ? ' paid' : '') + (c.today ? ' today' : '');
+    if (c.has && c.kind === 'work') return `<button type="button" class="${cls}" data-paid="${c.key}" title="식사 기록이 있는 날"><i>${c.d}</i><em>${txt}</em></button>`;
     return c.kind === 'work' || c.kind === 'off'
       ? `<button type="button" class="${cls}" data-off="${c.key}" title="${next ? next + '(으)로 표시' : '표시 지우기'}"><i>${c.d}</i><em>${txt}</em></button>`
       : `<span class="${cls}"><i>${c.d}</i><em>${txt}</em></span>`;
@@ -1184,14 +1202,19 @@ function renderLog() {
     <div class="cal-nav"><button class="btn small" data-month="-1" aria-label="이전 달">‹</button>
       <b>${mi.y}년 ${mi.m}월</b>
       <button class="btn small" data-month="1" aria-label="다음 달">›</button></div>
-    <div class="log-stats">
-      <button type="button" data-act="budget" title="식대 금액 바꾸기"><b>${mi.budget.toLocaleString('ko-KR')}</b>이번 달 식대 ✎</button>
+    <div class="log-stats four">
+      <button type="button" data-act="budget" title="식대 금액 바꾸기"><b>${mi.base.toLocaleString('ko-KR')}</b>받은 식대 ✎</button>
+      <div class="hold"><b>${mi.hold.toLocaleString('ko-KR')}</b>남겨야 하는 돈</div>
       <div><b>${mi.used.toLocaleString('ko-KR')}</b>쓴 금액</div>
-      <div class="${mi.remain < 0 ? 'over' : 'left'}"><b>${mi.remain.toLocaleString('ko-KR')}</b>남은 금액</div>
+      <div class="${mi.remain < 0 ? 'over' : 'left'}"><b>${mi.remain.toLocaleString('ko-KR')}</b>더 쓸 수 있는 돈</div>
     </div>
-    <p class="hint">${mi.set != null ? `직접 정한 식대 ${won(mi.base)}${mi.leave ? ` − 연차·외근·출장 ${mi.leave}일 × ${won(DAILY)}` : ''}` : `자동 계산: 근무일 ${mi.work + mi.leave}일${mi.leave ? ` − 연차·외근·출장 ${mi.leave}일 = ${mi.work}일` : ''} × ${won(DAILY)} (식대 칸을 눌러 직접 정할 수 있음)`}${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
+    <div class="pay-note">
+      <p><b>받은 식대</b> ${won(mi.base)} — ${mi.set != null ? '직접 입력한 금액' : `자동 계산(평일 ${mi.work + mi.leave}일 × ${won(DAILY)}). 칸을 눌러 직접 정할 수 있습니다`}</p>
+      <p><b>남겨야 하는 돈</b> ${won(mi.hold)} — ${mi.leave ? OFF_KINDS.filter(k => mi.kinds[k]).map(k => `${k} ${mi.kinds[k]}일`).join(' · ') + ` × ${won(DAILY)}. 이 날들은 식대를 쓸 수 없어 그만큼 남겨 둬야 합니다` : `연차·외근·출장인 날은 하루 ${won(DAILY)}씩 쓸 수 없습니다. 아래 달력에 표시하면 여기에 잡힙니다`}</p>
+      <p><b>더 쓸 수 있는 돈</b> = 받은 식대 − 남겨야 하는 돈 − 쓴 금액${mi.left && mi.remain > 0 ? ` · 남은 ${mi.left}일 동안 하루 ${won(Math.floor(mi.remain / mi.left / 100) * 100)}꼴` : ''}</p>
+    </div>
     <div class="cal">${week.map(w => `<span class="cal-h">${w}</span>`).join('')}${'<span></span>'.repeat(mi.cells[0].dow)}${mi.cells.map(cell).join('')}</div>
-    <p class="hint">평일 날짜를 누를 때마다 <b>연차 → 외근 → 출장 → 지움</b> 순서로 바뀝니다. 표시한 날은 식대가 빠집니다.</p>
+    <p class="hint">평일 날짜를 누를 때마다 <b>연차 → 외근 → 출장 → 지움</b> 순서로 바뀝니다. 식사 기록이 있는 날은 바뀌지 않습니다.</p>
     ${list.length ? `<ul class="log-list">${list.map(v => {
       const r = byId(v.restaurant_id);
       return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
@@ -1250,6 +1273,7 @@ $('#detail').addEventListener('click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'visit') {
       await toggleVisit(id, ($('#visitDate') && $('#visitDate').value) || todayKey(), $('#visitAmt') ? $('#visitAmt').value : '');
+      state.visitors = await api('GET', `/api/restaurants/${id}/visits`);
       return renderDetail(state.reviews);
     }
     if (act === 'edit') { $('#dlgDetail').close(); openEdit(id); }
@@ -1612,6 +1636,7 @@ $('#log').addEventListener('click', async e => {
       if (amount == null) delete state.budgets[ym]; else state.budgets[ym] = amount;
       return renderLog();
     }
+    if (e.target.closest('[data-paid]')) return toast('식사 기록이 있는 날입니다. 연차·외근·출장으로 바꾸려면 아래 목록에서 그날 기록을 먼저 지워 주세요.');
     const off = e.target.closest('[data-off]');
     if (off) {
       const date = off.dataset.off, kind = OFF_KINDS[OFF_KINDS.indexOf(state.dayoffs[date]) + 1];

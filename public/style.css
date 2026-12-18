@@ -743,3 +743,15 @@ button.cal-d:active { transform: scale(.94); }
 .log-stats button:active { transform: scale(.96); }
 .cal-d.off.k1 { background: #2f6fed; color: #fff; }
 .cal-d.off.k2 { background: #0f9d76; color: #fff; }
+
+.log-stats.four { grid-template-columns: repeat(4, 1fr); }
+.log-stats.four b { font-size: clamp(16px, 3.4vw, 21px); }
+.log-stats .hold b { color: #2f6fed; }
+@media (max-width: 560px) { .log-stats.four { grid-template-columns: repeat(2, 1fr); } }
+.pay-note { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.pay-note b { color: var(--ink); font-weight: 700; }
+.went-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.went-list li { display: flex; align-items: baseline; gap: 6px; background: var(--card-2); border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+.went-list li span { color: var(--muted); font-size: 12px; }
+.went-list li.me { background: var(--accent-soft); }
+.went-list li.me b { color: var(--accent); }
