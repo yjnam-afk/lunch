@@ -1,5 +1,6 @@
 'use strict';
-// 네이버 플레이스에서 방문자 리뷰 수·블로그 리뷰 수·별점(있는 곳만)을 찾아 사이트에 채워 넣습니다.
+// 네이버 플레이스에서 메뉴·가격·사진·전화번호와 방문자 리뷰 수·블로그 리뷰 수·별점(있는 곳만)을 찾아 사이트에 채워 넣습니다.
+// 네이버에 메뉴나 사진이 있으면 그것을 기준으로 쓰고(기존 값을 덮어씀), 없으면 기존 값(카카오맵 등)을 그대로 둡니다.
 //
 //   node scripts/enrich-naver.js           아직 네이버 정보가 없는 곳만
 //   node scripts/enrich-naver.js --all     전부 다시
@@ -112,17 +113,52 @@ async function findPlace(r) {
   return null;
 }
 
+// 장소 상세(홈 탭): 메뉴·가격·사진·전화
+async function naverDetail(id) {
+  const res = await fetch(`https://pcmap.place.naver.com/restaurant/${id}/home`, {
+    headers: { 'User-Agent': UA, Referer: 'https://map.naver.com/', 'Accept-Language': 'ko-KR,ko;q=0.9' }, signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`상세 HTTP ${res.status}`);
+  const m = (await res.text()).match(/window\.__APOLLO_STATE__\s*=\s*(\{.*?\});\s*\n/s);
+  if (!m) throw new Error('상세 정보를 읽지 못했습니다');
+  const state = JSON.parse(m[1]);
+  const of = type => Object.entries(state).filter(([k]) => k.startsWith(type + ':')).map(([, v]) => v);
+  const price = p => { const t = p && (p.displayText || p); const n = typeof t === 'string' ? Number((t.match(/[\d,]+/) || [''])[0].replace(/,/g, '')) : Number(t); return n > 0 ? n : null; };
+  const base = of('PlaceDetailBase')[0] || {};
+  return {
+    menu: of('PlaceMenuItem').filter(x => x && x.name).map(x => ({ n: String(x.name).trim(), p: price(x.price) })).slice(0, 40),
+    photos: [...new Set(of('PlaceDetailTopPhotoItem').filter(x => x && x.originalUrl && (x.mediaFormat || 'image') === 'image').map(x => x.originalUrl))].slice(0, 6),
+    phone: base.virtualPhone || base.phone || '',
+  };
+}
+
+// 사이트에 보낼 값: 리뷰 정보 + (네이버에 있으면) 메뉴·가격·사진
+function buildUpdate(r, entry) {
+  const out = { ...entry.update };
+  const d = entry.detail;
+  if (!d) return out;
+  if (d.photos.length) { out.image = d.photos[0]; out.photos = d.photos; }
+  if (d.menu.length) {
+    out.menu_json = d.menu;
+    out.menus = d.menu.slice(0, 8).map(x => x.n.replace(/,/g, ' '));
+    const prices = d.menu.map(x => x.p).filter(p => p >= 3000 && p <= 40000).sort((a, b) => a - b);
+    if (prices.length >= 3 || (prices.length && r.price == null)) out.price = prices[Math.floor((prices.length - 1) / 2)];
+  }
+  if (d.phone && !r.phone) out.phone = d.phone;
+  return out;
+}
+
 async function main() {
   const all = await (await fetch(`${SITE}/api/restaurants`, { headers: siteHeaders() })).json();
   if (!Array.isArray(all)) throw new Error(`사이트(${SITE})에서 음식점 목록을 읽지 못했습니다.`);
-  const targets = all.filter(r => r.lat && r.lng && (ALL || !r.nv_link)).slice(0, LIMIT);
-  console.log(`대상 ${targets.length}곳 (전체 ${all.length}곳)`);
-
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { /* 처음 실행 */ }
+  const done = r => r.nv_link && cache[r.name] && cache[r.name].detail;
+  const targets = all.filter(r => r.lat && r.lng && !r.closed_at && (ALL || CACHED || !done(r))).slice(0, LIMIT);
+  console.log(`대상 ${targets.length}곳 (전체 ${all.length}곳)`);
   const save = () => fs.writeFileSync(CACHE_FILE, JSON.stringify(cache));
 
-  const stat = { matched: 0, scored: 0, none: 0, failed: 0 };
+  const stat = { matched: 0, scored: 0, menu: 0, photo: 0, none: 0, failed: 0 };
   let pending = [], streak = 0, blocked = 0;
   const flush = async () => {
     if (!pending.length) return;
@@ -138,8 +174,14 @@ async function main() {
       if (RETRY && entry && !entry.id) entry = null;
       if (!entry && CACHED) continue;
       if (!entry) { entry = (await findPlace(r)) || { id: null }; cache[r.name] = entry; }
+      if (entry.id && !entry.detail && !CACHED) { entry.detail = await naverDetail(entry.id); await sleep(DELAY_MS); }
       streak = 0;
-      if (entry.id) { stat.matched++; if (entry.update.nv_score) stat.scored++; pending.push(entry.update); }
+      if (entry.id) {
+        stat.matched++; if (entry.update.nv_score) stat.scored++;
+        if (entry.detail && entry.detail.menu.length) stat.menu++;
+        if (entry.detail && entry.detail.photos.length) stat.photo++;
+        pending.push(buildUpdate(r, entry));
+      }
       else stat.none++;
     } catch (e) {
       stat.failed++;
@@ -150,7 +192,7 @@ async function main() {
     }
     if ((i + 1) % 20 === 0 || i === targets.length - 1) {
       await flush(); save();
-      console.log(`${i + 1}/${targets.length}  찾음 ${stat.matched} (별점 있음 ${stat.scored})  못 찾음 ${stat.none}  오류 ${stat.failed}`);
+      console.log(`${i + 1}/${targets.length}  찾음 ${stat.matched} (메뉴 ${stat.menu}, 사진 ${stat.photo}, 별점 ${stat.scored})  못 찾음 ${stat.none}  오류 ${stat.failed}`);
     }
   }
   await flush(); save();

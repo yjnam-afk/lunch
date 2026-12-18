@@ -10,7 +10,10 @@ const LS = {
 };
 const todayKey = () => new Date().toLocaleDateString('sv-SE');
 // 사진은 카카오 이미지 서버가 알맞은 크기로 줄여 준다
-const thumb = (url, spec = 'C480x360') => `https://img1.kakaocdn.net/cthumb/local/${spec}.fwebp.q70/?fname=${encodeURIComponent(url)}`;
+// 사진 크기 줄이기: 네이버 사진은 네이버, 그 밖은 카카오 썸네일 서버를 쓴다
+const thumb = (url, spec = 'C480x360') => (/pstatic\.net\//.test(url)
+  ? `https://search.pstatic.net/common/?src=${encodeURIComponent(url)}&type=f${spec.replace(/^\D+/, '').replace('x', '_')}`
+  : `https://img1.kakaocdn.net/cthumb/local/${spec}.fwebp.q70/?fname=${encodeURIComponent(url)}`);
 
 window.imgFail = img => { if (img.dataset.o && !img.dataset.retried) { img.dataset.retried = '1'; img.src = img.dataset.o; } else img.remove(); };
 
@@ -772,14 +775,14 @@ function renderDetail(reviews) {
       ${row('주소', esc(r.address))}
       ${row('전화', r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '')}
       ${row('메모', esc(r.memo))}
-      <dt>지도</dt><dd>${r.link ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a> · ` : ''}<a href="${esc(r.nv_link || naverUrl)}" target="_blank" rel="noopener">네이버 지도</a></dd>
+      <dt>지도</dt><dd><a href="${esc(r.nv_link || naverUrl)}" target="_blank" rel="noopener">네이버 지도</a>${r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a>` : ''}</dd>
       ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} · ` : ''}방문자 리뷰 ${(r.nv_visitors || 0).toLocaleString()} · 블로그 ${(r.nv_blogs || 0).toLocaleString()}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
       <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(0, 14).map(m =>
         `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${tagsHtml(r)}
-    ${r.link ? `<p class="hint">사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}</p>` : ''}
+    ${r.link || r.nv_link ? `<p class="hint">${/pstatic\.net/.test(r.image) ? '사진·메뉴·리뷰 출처: 네이버 플레이스' : `사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}`}</p>` : ''}
     <div class="dlg-actions">
       <button class="btn small danger" data-act="delete">삭제</button>
       <button class="btn small" data-act="edit">정보 수정</button>
