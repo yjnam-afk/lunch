@@ -793,7 +793,7 @@ function renderDetail(reviews) {
       <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(0, 14).map(m =>
         `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${tagsHtml(r)}
-    ${r.link || r.nv_link ? `<p class="hint">${/pstatic\.net/.test(r.image) ? '사진·메뉴·리뷰 출처: 네이버 플레이스' : `사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}`}</p>` : ''}
+    ${r.link || r.nv_link ? `<p class="hint">${/(ldb|pup-review|naverbooking|myplace)-phinf\.pstatic\.net/.test(r.image) ? '사진·메뉴·리뷰 출처: 네이버 플레이스' : `사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}`}</p>` : ''}
     <div class="dlg-actions">
       <button class="btn small danger" data-act="delete">삭제</button>
       <button class="btn small" data-act="edit">정보 수정</button>
