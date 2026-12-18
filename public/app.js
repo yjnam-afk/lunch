@@ -1245,9 +1245,11 @@ function monthInfo(ym) {
 // 상단 버튼: 닉네임과 이번 달 남은 식대
 function updateLogBtn() {
   const name = myName(false), btn = $('#btnLog');
-  if (!name) { btn.textContent = '로그인'; btn.title = '식권대장 계정으로 로그인'; return; }
+  if (!name) { btn.textContent = '로그인'; btn.title = '식권대장 계정으로 로그인'; LS.set('logBtn', null); return; }
   const mi = monthInfo(todayKey().slice(0, 7));
-  btn.innerHTML = `<span class="who">${esc(name)}</span><b class="${mi.remain < 0 ? 'over' : ''}">${mi.remain < 0 ? won(-mi.remain) + ' 초과' : won(mi.remain) + ' 남음'}</b>`;
+  const text = mi.remain < 0 ? won(-mi.remain) + ' 초과' : won(mi.remain) + ' 남음';
+  btn.innerHTML = `<span class="who">${esc(name)}</span><b class="${mi.remain < 0 ? 'over' : ''}">${text}</b>`;
+  LS.set('logBtn', { name, text, over: mi.remain < 0, day: todayKey() }); // 다음에 열 때 처음부터 이 글자를 보여 준다 (index.html)
   btn.title = '내 기록 · 이번 달 식대';
 }
 function shiftMonth(ym, by) {

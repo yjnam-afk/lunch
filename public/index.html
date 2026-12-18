@@ -14,11 +14,22 @@
       <div class="top-actions">
         <button class="btn" id="btnLog"></button>
         <script>
-          // 화면이 처음 그려질 때부터 맞는 글자가 나오게 한다: 로그인했으면 닉네임, 아니면 '로그인'
+          // 화면이 처음 그려질 때부터 맞는 글자가 나오게 한다: 로그인했으면 닉네임과 남은 금액, 아니면 '로그인'
           (function () {
             var name = '';
             try { name = new URLSearchParams(location.search).get('nick') || JSON.parse(localStorage.getItem('lunch.nickname') || '""') || ''; } catch (e) { /* 저장소를 못 쓰는 환경 */ }
-            document.getElementById('btnLog').textContent = name || '로그인';
+            var btn = document.getElementById('btnLog');
+            btn.textContent = name || '로그인';
+            // 지난번에 보여 준 남은 금액이 있으면 같이 보여 준다 (기록을 다 받으면 새 숫자로 바뀐다)
+            try {
+              var last = JSON.parse(localStorage.getItem('lunch.logBtn') || 'null');
+              if (name && last && last.name === name && last.text) {
+                btn.textContent = '';
+                var who = document.createElement('span'); who.className = 'who'; who.textContent = name;
+                var amt = document.createElement('b'); if (last.over) amt.className = 'over'; amt.textContent = last.text;
+                btn.appendChild(who); btn.appendChild(amt);
+              }
+            } catch (e) { /* 닉네임만 보여 준다 */ }
           })();
         </script>
         <div class="coach" id="coach" role="status" hidden>
