@@ -1040,3 +1040,5 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 .d-col.ours .went li.me .went-days i { background: var(--card); }
 @media (min-width: 900px) { .d-col.ours { padding: 22px; margin-right: 0; } .ours-head { padding-right: 48px; } }
 @media (max-width: 560px) { .d-col.ours { padding: 16px 14px; } }
+/* 평가 남기기: 별점은 왼쪽, 닉네임은 오른쪽 끝 */
+.review-form .line input[name=nickname] { margin-left: auto; }
