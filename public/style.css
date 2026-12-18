@@ -256,6 +256,33 @@ button { -webkit-tap-highlight-color: transparent; }
 .pick:not(:first-child) .why i:nth-child(n+2) { display: none; }
 .why.big i { background: var(--accent-soft); color: var(--accent); font-size: 13px; padding: 5px 12px; backdrop-filter: none; }
 
+.mine { margin-top: 18px; }
+.mine-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.mine-head h3 { font-size: 17px; font-weight: 800; }
+.regulars { display: flex; flex-wrap: wrap; gap: 8px; }
+.regular {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  border: 0; background: var(--card); box-shadow: 0 0 0 1px var(--line);
+  border-radius: 999px; padding: 8px 8px 8px 12px; font-size: 14px; font-weight: 650;
+  transition: transform .2s var(--ease), box-shadow .2s;
+}
+.regular:hover { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line), 0 8px 20px rgba(14, 15, 18, .08); }
+.regular b { background: var(--ink); color: var(--bg); border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 800; }
+.regular small { color: var(--muted); font-weight: 500; }
+.visit-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--card-2); border-radius: var(--r-md); padding: 12px 14px; }
+.visit-box .btn.primary.on { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
+.visit-box input[type=date] { width: auto; padding: 7px 10px; background: var(--card); font-size: 13px; }
+.visit-box .hint { flex-basis: 100%; }
+.log-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.log-stats div { background: var(--card-2); border-radius: var(--r-md); padding: 12px; text-align: center; font-size: 12px; color: var(--muted); font-weight: 650; }
+.log-stats b { display: block; font-size: 24px; color: var(--ink); font-weight: 850; letter-spacing: -.04em; }
+.log-list { list-style: none; padding: 0; display: flex; flex-direction: column; }
+.log-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
+.log-list li:last-child { border-bottom: 0; }
+.log-list .when { color: var(--muted); font-size: 13px; width: 78px; flex: none; font-variant-numeric: tabular-nums; }
+.log-list .link { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.card-photo .been { position: absolute; right: 10px; top: 10px; }
+
 /* ── 전체 목록 ── */
 .browse { margin-top: 64px; }
 .filters { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
@@ -408,6 +435,14 @@ textarea { resize: vertical; }
 .gallery::-webkit-scrollbar { display: none; }
 .gallery img { flex: none; width: 78%; aspect-ratio: 4 / 3; object-fit: cover; scroll-snap-align: start; background: var(--card-2); }
 .gallery img:only-child { width: 100%; }
+#dlgDetail { width: min(1080px, calc(100vw - 48px)); }
+.d-cols, .d-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+@media (min-width: 900px) {
+  .d-cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+  #dlgDetail .gallery img { width: 38%; }
+  #dlgDetail .gallery img:only-child { width: 100%; aspect-ratio: 21 / 8; }
+  .d-col + .d-col > .d-section:first-of-type { border-top: 0; padding-top: 0; }
+}
 .d-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .d-head h2 { font-size: 28px; overflow-wrap: anywhere; line-height: 1.2; margin: 2px 0 4px; }
 .d-info { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-size: 14px; background: var(--card-2); border-radius: var(--r-md); padding: 16px; }
@@ -498,11 +533,15 @@ textarea { resize: vertical; }
   .top h1 small { display: none; }
   .top-actions .btn { padding: 8px 12px; font-size: 13px; }
   .top h1 { font-size: 16px; }
+  #btnImport { display: none; }
   .top-inner { gap: 8px; }
 
   dialog {
     width: 100vw; max-width: 100vw;
     margin: auto 0 0;
+  }
+  #dlgDetail { width: 100vw; }
+  dialog {
     border-radius: 28px 28px 0 0;
     max-height: 92dvh;
   }

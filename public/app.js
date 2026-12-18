@@ -80,7 +80,42 @@ const state = {
   editReview: null,    // 수정 중인 평가
   editExtraTags: [],
   importItems: null,
+  visits: [],                          // 내 방문 기록 [{ restaurant_id, visited_on }]
+  pref: params.get('pref') || LS.get('pref', 'mix'),         // 추천 방식: mix 골고루 | regular 단골 위주 | new 색다른 곳
+  fVisit: '',
 };
+
+// ══════════ 방문 기록 ══════════
+const visitInfo = new Map(); // 음식점 id → { count, last, dates:Set }
+function indexVisits() {
+  visitInfo.clear();
+  for (const v of state.visits) {
+    let info = visitInfo.get(v.restaurant_id);
+    if (!info) visitInfo.set(v.restaurant_id, info = { count: 0, last: '', dates: new Set() });
+    info.count++; info.dates.add(v.visited_on);
+    if (v.visited_on > info.last) info.last = v.visited_on;
+  }
+}
+const daysSince = date => Math.round((Date.parse(todayKey()) - Date.parse(date)) / 86400000);
+const agoText = date => { const d = daysSince(date); return d <= 0 ? '오늘' : d === 1 ? '어제' : d < 7 ? `${d}일 전` : `${Math.floor(d / 7)}주 전`; };
+const shortDate = date => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+function myName(ask) {
+  let name = params.get('nick') || LS.get('nickname', '');
+  if (!name && ask) {
+    name = (prompt('닉네임을 정해 주세요. 평가와 방문 기록에 쓰입니다.') || '').trim().slice(0, 20);
+    if (name) LS.set('nickname', name);
+  }
+  return name;
+}
+async function loadVisits() {
+  const name = myName(false);
+  try { state.visits = name ? await api('GET', '/api/visits?nickname=' + encodeURIComponent(name)) : []; }
+  catch (e) { state.visits = []; toast(e.message); }
+  indexVisits();
+  render();
+  if ($('#dlgDetail').open && state.detailId) renderDetail(state.reviews);
+}
+const PREFS = [['mix', '골고루'], ['regular', '단골 위주'], ['new', '색다른 곳']];
 
 // ══════════ 메뉴 종류 사전 ══════════
 // 가게 이름·메뉴에서 "어떤 음식을 파는 집인지" 알아내고, 음식마다 성격(속성)을 붙인다.
@@ -308,6 +343,13 @@ function buildContext() {
   ctx.party = PARTIES.find(p => p.n === state.party && p.n != null) || null;
   if (ctx.party) for (const [attr, w] of Object.entries(ctx.party.w)) add(attr, w, w > 0 ? ctx.party.reason : null);
   ctx.budget = state.budget || null;
+  ctx.pref = state.pref;
+  // 내가 지금까지 먹어 본 메뉴 종류 (색다른 곳 추천에 쓴다)
+  ctx.eaten = new Map();
+  for (const [id, info] of visitInfo) {
+    const r = state.restaurants.find(x => x.id === id);
+    if (r) for (const d of r._dishes) ctx.eaten.set(d.key, (ctx.eaten.get(d.key) || 0) + info.count);
+  }
   return ctx;
 }
 
@@ -351,6 +393,7 @@ function scoreOf(r, ctx) {
   // 3) 거리, 가격
   const walk = r._walk;
   const reasons = [];
+  const prio = []; // 가장 앞에 보여 줄 이유
   if (walk != null) {
     s -= Math.max(0, walk - ctx.free) * ctx.rate + Math.max(0, walk - 15) * 0.3;
     if (walk <= 5) reasons.push(`도보 ${walk}분`);
@@ -378,6 +421,25 @@ function scoreOf(r, ctx) {
     } else s -= 1.5;                                                                // 가격을 모르는 집은 뒤로
   }
 
+  // 방문 기록: 최근에 간 곳은 잠시 쉬게 하고, 추천 방식에 따라 단골/새로운 곳을 올린다
+  const vi = visitInfo.get(r.id);
+  if (vi) {
+    const ago = daysSince(vi.last);
+    if (ago <= 0) s -= 5;                       // 오늘 이미 간 곳
+    else if (ago <= 2) s -= ctx.pref === 'regular' ? 1.2 : 3;
+    else if (ago <= 6) s -= ctx.pref === 'regular' ? 0 : 1.2;
+  }
+  if (ctx.pref === 'regular') {
+    if (vi) { s += 1.2 + Math.min(vi.count, 6) * 0.9; prio.push(vi.count >= 2 ? `단골집 · ${vi.count}번 방문` : '가 본 곳'); }
+    else if (visitInfo.size) s -= 1;
+  } else if (ctx.pref === 'new') {
+    if (!vi) {
+      s += 2.4;
+      if (visitInfo.size) prio.push('아직 안 가본 곳');
+      if (best && visitInfo.size && !ctx.eaten.has(best.key)) { s += 1.2; prio.push(`처음 먹어 보는 ${best.key}`); }
+    } else s -= 1 + vi.count * 0.8;
+  } else if (vi && vi.count >= 3) { s += 0.4; prio.push(`단골집 · ${vi.count}번 방문`); }
+
   if (!r._lunch) s -= 6;         // 카페·편의점은 점심 추천에서 뒤로
   if (r.image) s += 0.25;
   s += jitter(r.id) * 0.9 * ctx.random; // 매일, 그리고 '다른 추천'마다 조금씩 다르게
@@ -386,7 +448,7 @@ function scoreOf(r, ctx) {
   // 이유 순서: 가장 큰 이유 → 예산 → 나머지
   const whyLabels = [...new Set(why.map(x => x.label))];
   const budgetWhy = reasons.filter(x => x.startsWith('예산'));
-  const labels = [...new Set([...whyLabels.slice(0, 1), ...budgetWhy, ...whyLabels.slice(1), ...reasons])];
+  const labels = [...new Set([...prio.slice(-1), ...whyLabels.slice(0, 1), ...budgetWhy, ...whyLabels.slice(1), ...reasons])];
   if (n && avg >= 4) labels.push(`우리 평점 ${avg.toFixed(1)}`);
   else if (r.ext_score >= 4 && r.ext_reviews >= 5) labels.push(`카카오맵 ${r.ext_score.toFixed(1)}`);
 
@@ -480,6 +542,8 @@ function renderHero() {
     `<button type="button" class="${(state.budget || null) === v ? 'on' : ''}" data-budget="${v ?? ''}">${label}</button>`).join('');
   $('#parties').innerHTML = PARTIES.map(p =>
     `<button type="button" class="${(state.party || null) === p.n ? 'on' : ''}" data-party="${p.n ?? ''}">${p.label}</button>`).join('');
+  $('#prefs').innerHTML = PREFS.map(([k, label]) =>
+    `<button type="button" class="${state.pref === k ? 'on' : ''}" data-pref="${k}">${label}</button>`).join('');
 
   $('#moods').innerHTML = MOODS.map(m =>
     `<button type="button" class="mood${state.mood === m.key ? ' on' : ''}" data-mood="${m.key}" aria-pressed="${state.mood === m.key}"><span>${m.icon}</span>${m.label}</button>`).join('');
@@ -495,6 +559,8 @@ function visibleList() {
     if (state.maxPrice != null && !(r.price != null && r.price <= state.maxPrice)) return false;
     if (state.maxWalk != null && !(r._walk != null && r._walk <= state.maxWalk)) return false;
     if (state.minRating != null && !((r.review_count ? r.rating_avg : r.ext_score || 0) >= state.minRating)) return false;
+    if (state.fVisit === 'new' && visitInfo.has(r.id)) return false;
+    if (state.fVisit === 'been' && !visitInfo.has(r.id)) return false;
     return true;
   });
   const last = v => (v == null ? Infinity : v);
@@ -530,7 +596,7 @@ function render() {
     ? picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
-        <div class="pick-top"><span class="rank">${i + 1}</span>${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}</div>
+        <div class="pick-top"><span class="rank">${i + 1}</span>${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
         <div class="pick-body">
           <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
@@ -541,7 +607,23 @@ function render() {
       </article>`).join('')
     : state.loaded ? '<p class="hint">음식점을 등록하면 날씨·요일·기분에 맞춰 골라 드려요.</p>' : '<div class="skeleton tall"></div>';
 
+  renderMine();
   renderList();
+}
+
+function renderMine() {
+  const ranked = [...visitInfo].map(([id, v]) => ({ r: byId(id), v })).filter(x => x.r)
+    .sort((a, b) => b.v.count - a.v.count || b.v.last.localeCompare(a.v.last));
+  if (!state.loaded || !state.restaurants.length) { $('#mine').innerHTML = ''; return; }
+  if (!ranked.length) {
+    $('#mine').innerHTML = '<p class="hint">다녀온 곳을 열어 <b>오늘 여기서 먹었어요</b>를 누르면 단골집이 쌓이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>';
+    return;
+  }
+  $('#mine').innerHTML = `
+    <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
+      <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
+    <div class="regulars">${ranked.slice(0, 8).map(({ r, v }) =>
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>`;
 }
 
 // 검색·필터 중에는 이 부분만 다시 그린다 (추천 카드는 그대로 두어 깜빡이지 않게)
@@ -578,7 +660,7 @@ function renderList() {
         .filter(Boolean).map(m => `<span>${m}</span>`).join('');
       return `
       <article class="card" data-id="${r.id}" tabindex="0" role="button">
-        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._badge ? `<span class="glass badge">${esc(r._badge)}</span>` : ''}</div>
+        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._badge ? `<span class="glass badge">${esc(r._badge)}</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass been">✓ ${visitInfo.get(r.id).count}번 · ${agoText(visitInfo.get(r.id).last)}</span>` : ''}</div>
         <div class="card-body">
           <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
           <div class="rating">${ratingHtml(r)}</div>
@@ -650,6 +732,7 @@ function renderDetail(reviews) {
   const editing = state.editReview;
   $('#detail').innerHTML = `
     ${r._photos.length ? `<div class="gallery">${r._photos.map(u => `<img src="${esc(thumb(u, 'C640x480'))}" data-o="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="imgFail(this)">`).join('')}</div>` : ''}
+    <div class="d-cols"><div class="d-col">
     <div class="d-head">
       <div>
         <span class="cat">${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
@@ -676,6 +759,8 @@ function renderDetail(reviews) {
       <button class="btn small danger" data-act="delete">삭제</button>
       <button class="btn small" data-act="edit">정보 수정</button>
     </div>
+    </div><div class="d-col">
+    ${visitBoxHtml(r)}
     <div class="d-section">
       <h3>${editing ? '내 평가 수정' : '평가 남기기'}</h3>
       <form class="review-form${editing ? ' editing' : ''}" id="formReview">
@@ -701,7 +786,62 @@ function renderDetail(reviews) {
             ${v.comment ? `<p>${esc(v.comment)}</p>` : ''}
           </div>`).join('')
         : '<p class="hint">첫 평가를 남겨 주세요.</p>'}</div>
-    </div>`;
+    </div>
+    </div></div>`;
+}
+
+function visitBoxHtml(r) {
+  const vi = visitInfo.get(r.id);
+  const today = todayKey();
+  const went = vi && vi.dates.has(today);
+  const mine = vi ? `내 방문 ${vi.count}번 · 마지막 ${shortDate(vi.last)} (${agoText(vi.last)})` : '아직 안 가본 곳';
+  return `<div class="visit-box">
+    <button type="button" class="btn primary${went ? ' on' : ''}" data-act="visit">${went ? '✓ 오늘 다녀옴' : '오늘 여기서 먹었어요'}</button>
+    <label class="hint" style="flex-direction:row;align-items:center;gap:6px;font-weight:500">다른 날 <input type="date" id="visitDate" max="${today}" value="${today}"></label>
+    <span class="hint">${mine}${r.visit_count ? ` · 모두 합쳐 ${r.visit_count}번` : ''}</span>
+  </div>`;
+}
+
+async function toggleVisit(id, date) {
+  const name = myName(true);
+  if (!name) return toast('닉네임이 필요합니다.');
+  const vi = visitInfo.get(id);
+  const had = !!(vi && vi.dates.has(date));
+  await api(had ? 'DELETE' : 'POST', `/api/restaurants/${id}/visits`, { nickname: name, date });
+  state.visits = await api('GET', '/api/visits?nickname=' + encodeURIComponent(name));
+  indexVisits();
+  await refreshOne(id);
+  toast(had ? `${shortDate(date)} 방문 기록을 지웠습니다.` : `${shortDate(date)} 방문을 기록했습니다.`);
+}
+
+// ══════════ 내 기록 ══════════
+function renderLog() {
+  const name = myName(false);
+  const places = visitInfo.size;
+  const month = todayKey().slice(0, 7);
+  const thisMonth = state.visits.filter(v => v.visited_on.startsWith(month)).length;
+  const week = ['일', '월', '화', '수', '목', '금', '토'];
+  $('#log').innerHTML = `
+    <div class="d-head"><div><span class="cat">방문 기록</span><h2>${esc(name)}</h2></div>
+      <button class="btn small" data-close>닫기</button></div>
+    <div class="log-stats">
+      <div><b>${state.visits.length}</b>전체 방문</div>
+      <div><b>${places}</b>가본 곳</div>
+      <div><b>${thisMonth}</b>이번 달</div>
+    </div>
+    ${state.visits.length ? `<ul class="log-list">${state.visits.slice(0, 80).map(v => {
+      const r = byId(v.restaurant_id);
+      return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
+        <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : '(삭제된 음식점)')}</button>
+        <button class="btn small" data-unvisit="${v.restaurant_id}|${v.visited_on}">지우기</button></li>`;
+    }).join('')}</ul>` : '<p class="hint">아직 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
+    <div class="dlg-actions"><button class="btn small" data-act="rename">닉네임 바꾸기</button></div>
+    <p class="hint">기록은 닉네임으로 구분합니다. 다른 기기에서도 같은 닉네임을 쓰면 이어집니다.</p>`;
+}
+function openLog() {
+  if (!myName(true)) return;
+  renderLog();
+  if (!$('#dlgLog').open) $('#dlgLog').showModal();
 }
 
 async function refreshOne(id) {
@@ -744,6 +884,10 @@ $('#detail').addEventListener('click', async e => {
       return openDetail(id);
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'visit') {
+      await toggleVisit(id, ($('#visitDate') && $('#visitDate').value) || todayKey());
+      return renderDetail(state.reviews);
+    }
     if (act === 'edit') { $('#dlgDetail').close(); openEdit(id); }
     if (act === 'delete') {
       const r = byId(id);
@@ -771,7 +915,7 @@ $('#detail').addEventListener('submit', async e => {
     const editing = state.editReview;
     if (editing) await api('PUT', `/api/reviews/${editing.id}`, { nickname: editing.nickname, rating: draftRating, comment: f.get('comment') });
     else await api('POST', `/api/restaurants/${id}/reviews`, { nickname, rating: draftRating, comment: f.get('comment') });
-    if (!editing) LS.set('nickname', nickname);
+    if (!editing && nickname !== myName(false)) { LS.set('nickname', nickname); await loadVisits(); }
     await refreshOne(id);
     toast(editing ? '평가를 수정했습니다.' : '평가를 등록했습니다.');
     openDetail(id);
@@ -1014,6 +1158,7 @@ for (const sel of ['#list', '#picks']) {
 document.addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'loc') { $('#geoMsg').textContent = ''; $('#dlgLoc').showModal(); }
+  if (act === 'log') openLog();
   if (act === 'reload-weather') loadWeather();
   if (act === 'reset') resetFilters();
   if (e.target.closest('[data-close]')) e.target.closest('dialog')?.close();
@@ -1024,7 +1169,7 @@ const refilter = full => { state.limit = 24; if (full === true) render(); else r
 function resetFilters() {
   state.q = ''; state.cats.clear(); state.tags.clear(); state.dish = null;
   state.maxPrice = state.maxWalk = state.minRating = null;
-  $('#q').value = ''; $('#fPrice').value = ''; $('#fWalk').value = ''; $('#fRating').value = '';
+  $('#q').value = ''; $('#fPrice').value = ''; $('#fWalk').value = ''; $('#fRating').value = ''; $('#fVisit').value = ''; state.fVisit = '';
   refilter();
 }
 
@@ -1064,12 +1209,42 @@ $('#catChips').addEventListener('click', e => {
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
 $('#btnMore').addEventListener('click', () => { state.limit += 24; renderList(); });
 $('#btnShuffle').addEventListener('click', () => { state.shuffle++; intro(); render(); });
+$('#prefs').addEventListener('click', e => {
+  const b = e.target.closest('[data-pref]');
+  if (!b) return;
+  state.pref = b.dataset.pref;
+  LS.set('pref', state.pref);
+  state.shuffle = 0; intro(); refilter(true);
+});
+$('#fVisit').addEventListener('change', e => { state.fVisit = e.target.value; refilter(); });
+$('#mine').addEventListener('click', openCard);
+$('#btnLog').addEventListener('click', openLog);
+$('#log').addEventListener('click', async e => {
+  const un = e.target.closest('[data-unvisit]');
+  const open = e.target.closest('[data-id]');
+  try {
+    if (un) {
+      const [id, date] = un.dataset.unvisit.split('|');
+      if (!confirm(`${shortDate(date)} 방문 기록을 지울까요?`)) return;
+      await toggleVisit(Number(id), date);
+      return renderLog();
+    }
+    if (open && byId(Number(open.dataset.id))) { $('#dlgLog').close(); return openDetail(Number(open.dataset.id)); }
+    if (e.target.closest('[data-act="rename"]')) {
+      const name = (prompt('사용할 닉네임을 입력해 주세요.', myName(false)) || '').trim().slice(0, 20);
+      if (!name) return;
+      LS.set('nickname', name);
+      await loadVisits();
+      renderLog();
+    }
+  } catch (err) { toast(err.message); }
+});
 $('#btnAdd').addEventListener('click', () => openEdit(null));
 $('#btnImport').addEventListener('click', () => $('#dlgImport').showModal());
 
 // ══════════ 시작 ══════════
 render();
-loadRestaurants();
+loadRestaurants().then(loadVisits);
 (async () => {
   if (state.loc) {
     await loadWeather();

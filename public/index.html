@@ -11,6 +11,7 @@
     <div class="wrap top-inner">
       <h1>🍚 점심 뭐 먹지 <small>식권대장 음식점</small></h1>
       <div class="top-actions">
+        <button class="btn" id="btnLog">내 기록</button>
         <button class="btn" id="btnImport">가져오기</button>
         <button class="btn primary" id="btnAdd">+ 음식점 추가</button>
       </div>
@@ -29,6 +30,7 @@
       <div class="opt-row">
         <div class="opt"><span class="mood-label">1인 예산</span><div class="seg" id="budgets"></div></div>
         <div class="opt"><span class="mood-label">인원</span><div class="seg" id="parties"></div></div>
+        <div class="opt"><span class="mood-label">추천 방식</span><div class="seg" id="prefs"></div></div>
       </div>
     </section>
 
@@ -40,6 +42,7 @@
         <button class="btn" id="btnShuffle">🎲 다른 추천</button>
       </div>
       <div class="picks" id="picks"></div>
+      <div class="mine" id="mine"></div>
     </section>
 
     <section class="browse" id="browse">
@@ -69,6 +72,11 @@
             <option value="5">도보 5분 이내</option>
             <option value="10">도보 10분 이내</option>
             <option value="15">도보 15분 이내</option>
+          </select>
+          <select id="fVisit" aria-label="방문 여부">
+            <option value="">방문 여부 전체</option>
+            <option value="new">안 가본 곳</option>
+            <option value="been">가본 곳</option>
           </select>
           <select id="fRating" aria-label="평점">
             <option value="">평점 전체</option>
@@ -132,6 +140,9 @@
       </div>
     </div>
   </dialog>
+
+  <!-- 내 방문 기록 -->
+  <dialog id="dlgLog"><div class="dlg-body" id="log"></div></dialog>
 
   <!-- 위치 -->
   <dialog id="dlgLoc">
