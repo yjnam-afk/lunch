@@ -601,3 +601,55 @@ textarea { resize: vertical; }
 @keyframes logo-play { from { background-position: 0 0; } to { background-position: calc(100% * 30 / 29) 0; } }
 @media (prefers-color-scheme: dark) { .logo { background-image: url(logo-sprite-dark.png); } }
 @media (max-width: 640px) { .logo { width: 100px; height: 40px; } }
+
+/* ══════════ 누르는 느낌·피드백 ══════════ */
+/* 서버와 통신 중: 화면 맨 위 진행 막대 */
+body::before { content: ''; position: fixed; z-index: 100; left: 0; top: 0; height: 3px; width: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, var(--accent), var(--accent-2)); opacity: 0; pointer-events: none; }
+body.busy::before { opacity: 1; animation: progress 1.6s cubic-bezier(.2, .7, .3, 1) forwards; }
+@keyframes progress { to { transform: scaleX(.9); } }
+/* 처리 중인 버튼 */
+.btn.loading { pointer-events: none; opacity: .75; position: relative; padding-right: 38px; }
+.btn.loading::after { content: ''; position: absolute; right: 14px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 고른 것이 톡 튀어나오게 */
+.mood.on, .seg button.on, .chip.on { animation: bump .28s var(--ease); }
+@keyframes bump { 40% { transform: scale(1.08); } }
+/* 조건을 바꾸면 헤드라인이 다시 떠오른다 */
+.intro .headline .kicker { animation: rise .5s var(--ease) both; }
+.intro .headline { animation: rise .6s .04s var(--ease) both; }
+.intro .subline { animation: fade .6s .15s both; }
+/* 다른 추천: 주사위가 구른다 */
+#btnShuffle.spin { animation: roll .5s var(--ease); }
+@keyframes roll { 30% { transform: rotate(-14deg) scale(.94); } 70% { transform: rotate(10deg) scale(1.05); } }
+/* 카드: 누르면 눌리고, 올리면 '열어 보기' 표시 */
+.card { cursor: pointer; }
+.card:active { transform: scale(.98); transition-duration: .08s; }
+.card-photo::after {
+  content: '자세히 →'; position: absolute; right: 14px; bottom: 14px; z-index: 2; padding: 6px 11px; border-radius: 999px;
+  font-size: 12px; font-weight: 750; color: #111; background: rgba(255, 255, 255, .92);
+  opacity: 0; transform: translateY(6px); transition: opacity .2s, transform .25s var(--ease); pointer-events: none;
+}
+.card-photo::after { right: 10px; bottom: 10px; }
+.card:hover .card-photo::after, .card:focus-visible .card-photo::after { opacity: 1; transform: none; }
+@media (hover: none) { .card-photo::after { display: none; } }
+/* 별점: 누르면 차례로 톡톡 */
+.star-input button.on { animation: starpop .3s var(--ease) both; }
+.star-input button:nth-child(2).on { animation-delay: .03s; } .star-input button:nth-child(3).on { animation-delay: .06s; }
+.star-input button:nth-child(4).on { animation-delay: .09s; } .star-input button:nth-child(5).on { animation-delay: .12s; }
+@keyframes starpop { 50% { transform: scale(1.35) rotate(-8deg); } }
+.star-input:hover button { color: var(--card-2); }
+.star-input button:hover, .star-input button:has(~ button:hover) { color: #ffb400; }
+/* 방문 체크: 눌렀을 때 확실한 성공 표시 */
+.visit-box .btn.on { animation: okpop .45s var(--ease); box-shadow: 0 0 0 0 var(--accent-soft); }
+@keyframes okpop { 0% { transform: scale(.9); box-shadow: 0 0 0 0 var(--accent); } 60% { transform: scale(1.06); } 100% { box-shadow: 0 0 0 16px transparent; } }
+/* 알림: 아래에서 올라온다 */
+#toast:popover-open { animation: toast-in .3s var(--ease); }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 14px); } }
+#toast.ok::before { content: '✓'; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 8px; border-radius: 50%; background: #2ecc71; color: #fff; font-size: 11px; font-weight: 900; }
+/* 입력창: 포커스가 분명하게 */
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1.5px var(--accent); }
+.link, .regular, .more-menus li { transition: color .15s, opacity .15s; }
+.sig-img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; flex: none; margin: -4px 2px -4px -4px; }
+/* 메인 추천 사진: 천천히 다가오는 느낌, 글자가 잘 보이게 아래를 어둡게 */
+.pick:first-child .pick-photo img { animation: kenburns 14s ease-out both; }
+@keyframes kenburns { from { transform: scale(1.12); } to { transform: scale(1); } }

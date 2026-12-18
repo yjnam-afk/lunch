@@ -125,13 +125,17 @@ async function naverDetail(id) {
   const of = type => Object.entries(state).filter(([k]) => k.startsWith(type + ':')).map(([, v]) => v);
   const price = p => { const t = p && (p.displayText || p); const n = typeof t === 'string' ? Number((t.match(/[\d,]+/) || [''])[0].replace(/,/g, '')) : Number(t); return n > 0 ? n : null; };
   const base = of('PlaceDetailBase')[0] || {};
-  return {
-    menu: of('PlaceMenuItem').filter(x => x && x.name)
-      .map((x, i) => ({ n: String(x.name).trim(), p: price(x.price), top: /대표/.test(JSON.stringify([x.badges, x.labels])) ? 0 : 1, i }))
-      .sort((a, b) => a.top - b.top || a.i - b.i).map(({ n, p }) => ({ n, p })).slice(0, 40),
-    photos: [...new Set(of('PlaceDetailTopPhotoItem').filter(x => x && x.originalUrl && (x.mediaFormat || 'image') === 'image').map(x => x.originalUrl))].slice(0, 6),
-    phone: base.virtualPhone || base.phone || '',
-  };
+  // 메뉴: 네이버가 '대표'(repr)로 표시한 메뉴를 맨 앞으로. 메뉴 사진이 있으면 함께 둔다.
+  const menu = of('PlaceMenuItem').filter(x => x && x.name)
+    .map((x, i) => ({ n: String(x.name).trim(), p: price(x.price), i: (x.images && x.images[0] && x.images[0].url) || '', top: /repr|대표/.test(JSON.stringify([x.badges, x.labels])) ? 0 : 1, o: i }))
+    .sort((a, b) => a.top - b.top || a.o - b.o).slice(0, 40);
+  // 사진: 음식 사진을 앞에 둔다 (대표 메뉴 사진 → 네이버가 '음식'으로 분류한 사진 → 메뉴 사진 → 방문자 사진 → 가게가 올린 사진 → 내부)
+  const tops = of('PlaceDetailTopPhotoItem').filter(x => x && x.originalUrl && (x.mediaFormat || 'image') === 'image' && x.mediaSource !== 'clip' && x.subFilterId !== 'MENU');
+  const rank = x => (x.subFilterId === 'FOOD' ? 1 : /^MENU_NAME/.test(x.subFilterId || '') ? 2 : x.mediaSource === 'placeReview' ? 4 : x.subFilterId === 'INTERIOR' || x.subFilterId === 'EXTERIOR' ? 6 : 5);
+  const reprImg = menu.filter(m => !m.top && m.i).map(m => m.i);
+  const photos = [...new Set([...reprImg, ...tops.filter(x => rank(x) <= 2).sort((a, b) => rank(a) - rank(b)).map(x => x.originalUrl),
+    ...menu.filter(m => m.i).slice(0, 2).map(m => m.i), ...tops.filter(x => rank(x) > 2).sort((a, b) => rank(a) - rank(b)).map(x => x.originalUrl)])].slice(0, 8);
+  return { v: 2, menu: menu.map(({ n, p, i }) => (i ? { n, p, i } : { n, p })), photos, phone: base.virtualPhone || base.phone || '' };
 }
 
 // 사이트에 보낼 값: 리뷰 정보 + (네이버에 있으면) 메뉴·가격·사진
@@ -155,7 +159,7 @@ async function main() {
   if (!Array.isArray(all)) throw new Error(`사이트(${SITE})에서 음식점 목록을 읽지 못했습니다.`);
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { /* 처음 실행 */ }
-  const done = r => r.nv_link && cache[r.name] && cache[r.name].detail;
+  const done = r => r.nv_link && cache[r.name] && cache[r.name].detail && cache[r.name].detail.v === 2;
   const targets = all.filter(r => r.lat && r.lng && !r.closed_at && (ALL || CACHED || !done(r))).slice(0, LIMIT);
   console.log(`대상 ${targets.length}곳 (전체 ${all.length}곳)`);
   const save = () => fs.writeFileSync(CACHE_FILE, JSON.stringify(cache));
@@ -176,7 +180,7 @@ async function main() {
       if (RETRY && entry && !entry.id) entry = null;
       if (!entry && CACHED) continue;
       if (!entry) { entry = (await findPlace(r)) || { id: null }; cache[r.name] = entry; }
-      if (entry.id && !entry.detail && !CACHED) { entry.detail = await naverDetail(entry.id); await sleep(DELAY_MS); }
+      if (entry.id && !(entry.detail && entry.detail.v === 2) && !CACHED) { entry.detail = await naverDetail(entry.id); await sleep(DELAY_MS); }
       streak = 0;
       if (entry.id) {
         stat.matched++; if (entry.update.nv_score) stat.scored++;

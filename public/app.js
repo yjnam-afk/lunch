@@ -22,13 +22,27 @@ toastEl.setAttribute('popover', 'manual');
 let toastTimer;
 function toast(msg) {
   toastEl.textContent = msg;
+  toastEl.classList.toggle('ok', /했습니다|됐습니다|되었습니다|지웠습니다|저장|등록/.test(msg) && !/못|실패|필요/.test(msg));
   try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ }
   toastEl.showPopover(); // 다시 열어 대화상자 위로 올린다
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ } }, 2600);
 }
 
+const pageSeed = Math.floor(Math.random() * 1e9); // 이번 방문의 무작위 씨앗
+let pending = 0, lastBtn = null, busyBtn = null;
+document.addEventListener('click', e => { lastBtn = e.target.closest('button'); setTimeout(() => { lastBtn = null; }, 0); }, true);
+function busy(on) {
+  pending += on ? 1 : -1;
+  document.body.classList.toggle('busy', pending > 0);
+  if (on && lastBtn && lastBtn.classList.contains('btn') && !busyBtn) { busyBtn = lastBtn; busyBtn.classList.add('loading'); }
+  if (pending <= 0 && busyBtn) { busyBtn.classList.remove('loading'); busyBtn = null; }
+}
 async function api(method, url, body) {
+  busy(true);
+  try { return await apiCall(method, url, body); } finally { busy(false); }
+}
+async function apiCall(method, url, body) {
   for (let attempt = 0; ; attempt++) {
     const headers = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -162,7 +176,7 @@ for (const d of DISHES) {
 const dishByKey = Object.fromEntries(DISHES.map(d => [d.key, d]));
 // 여럿이 시켜야 하는 메뉴 (혼자일 때는 추천 메뉴에서 뺀다)
 // 식사가 아닌 곁들임 메뉴: 메뉴 종류 판단과 '오늘 먹을 메뉴'에서 뺀다
-const SIDE_ITEM = /라떼|아메리카노|커피|에이드|스무디|주스|쉐이크|밀크티|꽃빵|해쉬|해시브라운|감자튀김|후렌치|프렌치프라이|치즈스틱|너겟|사이드|토핑|추가|사리$|공기밥|소스|음료|콜라|사이다|맥주|소주|하이볼|디저트|아이스크림|\(\d+\s*(개|pcs|조각|p)\)/i;
+const SIDE_ITEM = /케이크|케익|쿠키|마카롱|푸딩|빙수|와플|타르트|젤라또|요거트|티라미수|크로플|도넛|도너츠|식혜|수정과|후식|선데이|맥플러리|소프트콘|스콘|머핀|붕어빵|호떡|십원빵|파이$|[가-힣]차$|곁들임|미니|라떼|아메리카노|커피|에이드|스무디|주스|쉐이크|밀크티|꽃빵|해쉬|해시브라운|감자튀김|후렌치|프렌치프라이|치즈스틱|너겟|사이드|토핑|추가|사리$|공기밥|소스|음료|콜라|사이다|맥주|소주|하이볼|디저트|아이스크림|\(\d+\s*(개|pcs|조각|p)\)/i;
 const SHARE_ITEM = /[2-9]\s*인|\((중|대|특대|中|大)\)|한\s*마리|반\s*마리|세트|모둠|모듬|전골|플래터/;
 
 // 화면에 보이는 태그 (직접 달 수도 있다)
@@ -179,7 +193,7 @@ function decorate(r) {
   r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
 
   let items = [];
-  try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p })); } catch { /* 형식 오류 */ }
+  try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p, i: m.i || '' })); } catch { /* 형식 오류 */ }
   if (!items.length) items = splitList(r.menus).map(n => ({ n, p: null }));
   const food = items.filter(m => !NOT_MENU.test(m.n));
   r._items = food.length ? food : items;
@@ -195,7 +209,9 @@ function decorate(r) {
   const mainItems = r._items.filter(m => !m.side);
   if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => m.side)]; // 식사 메뉴를 앞에
   r._menus = r._items.slice(0, 6).map(m => m.n);
-  r._sig = r._items[0] || null; // 대표 메뉴: 메뉴판 맨 앞의 식사 메뉴
+  // 대표 메뉴: 가게 이름에 들어 있는 음식(○○국밥집의 국밥)이 있으면 그것, 없으면 메뉴판 맨 앞의 식사 메뉴
+  const nameDish = DISHES.filter(d => d.re.test(r._name));
+  r._sig = (mainItems.length ? mainItems : r._items).find(m => nameDish.some(d => d.re.test(m.n))) || r._items[0] || null;
   const text = `${r._name} ${(mainItems.length ? mainItems : r._items).map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(text));
   const mainsForShare = mainItems.length ? mainItems : r._items;
@@ -373,7 +389,7 @@ function buildContext() {
   if (ctx.party) for (const [attr, w] of Object.entries(ctx.party.w)) add(attr, w, w > 0 ? ctx.party.reason : null);
   ctx.budget = state.budget || null;
   ctx.pref = state.pref;
-  ctx.recentTop = recentTops();
+  ctx.shown = shownPenalty;
   // 내가 지금까지 먹어 본 메뉴 종류 (색다른 곳 추천에 쓴다)
   ctx.eaten = new Map();
   for (const [id, info] of visitInfo) {
@@ -400,59 +416,91 @@ function phraseFor(attrs, ctx) {
 // ══════════ 히어로 문구 ══════════
 // 윗줄(상황): 날씨×기분 조합 → 기분 → 날씨 → 요일 순으로 가장 구체적인 것을 쓴다. 날마다, '다른 추천'마다 바뀐다.
 const COPY_COMBO = {
-  'cold+hearty': ['추위엔 역시 밥심이죠', '춥고 배고픈 건 못 참지', '체감 {t}°, 속부터 든든하게 채울 시간'],
-  'cold+light': ['춥지만 무겁게 먹긴 싫은 날', '따뜻하되 가볍게, 욕심 많은 점심'],
-  'cold+spicy': ['추위도 스트레스도 맵게 날려 버리기', '체감 {t}°, 매운맛으로 체온 올리기'],
-  'cold+hangover': ['춥고 속 쓰린 날엔 국물이 약', '어제의 나를 뜨끈하게 용서하는 한 끼'],
-  'cold+treat': ['추운 날일수록 맛있는 걸 먹어야죠', '체감 {t}°를 뚫고 갈 만한 한 끼'],
-  'cold+busy': ['춥고 바쁜 날, 가까운 데서 뜨끈하게'],
-  'cold+save': ['춥다고 지갑까지 얼 순 없으니까'],
-  'rain+hearty': ['비 오는 날엔 든든한 게 최고'], 'rain+spicy': ['빗소리엔 얼큰한 게 당기는 법'], 'rain+hangover': ['비 오고 속 쓰린 날의 구원'],
-  'rain+busy': ['우산 쓰고 멀리 갈 시간 없는 날'], 'rain+treat': ['비 오는 날의 작은 사치'],
-  'hot+hearty': ['더워도 밥심은 포기 못 하지'], 'hot+light': ['더운 날엔 가볍고 시원하게'], 'hot+spicy': ['이열치열, 땀 빼고 개운하게'],
-  'hot+hangover': ['덥고 속 쓰린 날엔 시원하게 풀기'], 'hot+busy': ['더운데 줄 서긴 싫은 날'],
+  'cold+hearty': ['추위엔 역시 밥심이죠', '춥고 배고픈 건 못 참지', '체감 {t}°, 속부터 든든하게 채울 시간', '추울수록 든든하게, 그게 겨울의 법칙', '배가 든든해야 추위도 덜 탄다'],
+  'cold+light': ['춥지만 무겁게 먹긴 싫은 날', '따뜻하되 가볍게, 욕심 많은 점심', '몸은 녹이고 속은 편하게', '체감 {t}°, 그래도 과식은 사양'],
+  'cold+spicy': ['추위도 스트레스도 맵게 날려 버리기', '체감 {t}°, 매운맛으로 체온 올리기', '콧물 나게 매운 게 당기는 추위', '오늘의 난방은 캡사이신'],
+  'cold+hangover': ['춥고 속 쓰린 날엔 국물이 약', '어제의 나를 뜨끈하게 용서하는 한 끼', '해장도 하고 몸도 녹이고', '체감 {t}°에 숙취까지, 국물이 시급하다'],
+  'cold+treat': ['추운 날일수록 맛있는 걸 먹어야죠', '체감 {t}°를 뚫고 갈 만한 한 끼', '추위를 견딘 나에게 주는 상', '이 날씨에 나왔으면 제대로 먹어야지'],
+  'cold+busy': ['춥고 바쁜 날, 가까운 데서 뜨끈하게', '멀리 갈 시간도, 추위에 떨 여유도 없다', '후딱 먹고 따뜻한 자리로 복귀'],
+  'cold+save': ['춥다고 지갑까지 얼 순 없으니까', '가볍게 쓰고 따뜻하게 먹는 법', '난방비도 오르는데 점심은 알뜰하게'],
+  'chilly+hearty': ['쌀쌀한 날엔 든든하게 채워야죠', '바람 찬 날의 밥심'], 'chilly+spicy': ['쌀쌀한 날엔 칼칼한 게 당긴다'], 'chilly+hangover': ['쌀쌀한 날의 해장은 국물로'],
+  'rain+hearty': ['비 오는 날엔 든든한 게 최고', '빗소리 들으며 든든하게 한 끼', '축축한 날엔 배라도 든든해야'],
+  'rain+light': ['비 오는 날, 속은 가볍게'], 'rain+spicy': ['빗소리엔 얼큰한 게 당기는 법', '꿉꿉한 기분은 매운맛으로 리셋'],
+  'rain+hangover': ['비 오고 속 쓰린 날의 구원', '빗소리와 해장국의 조합'], 'rain+busy': ['우산 쓰고 멀리 갈 시간 없는 날', '비 맞기 전에 가까운 데서 해결'],
+  'rain+treat': ['비 오는 날의 작은 사치', '비 온다고 기분까지 처질 순 없지'], 'rain+save': ['비 오는 날도 알뜰하게'],
+  'hot+hearty': ['더워도 밥심은 포기 못 하지', '여름을 버티는 건 결국 든든한 한 끼'], 'hot+light': ['더운 날엔 가볍고 시원하게', '체감 {t}°, 무거운 건 사양'],
+  'hot+spicy': ['이열치열, 땀 빼고 개운하게', '더위는 매운맛으로 이긴다'], 'hot+hangover': ['덥고 속 쓰린 날엔 시원하게 풀기'],
+  'hot+busy': ['더운데 줄 서긴 싫은 날', '땀 나기 전에 후딱 먹고 복귀'], 'hot+treat': ['더위에 지친 나에게 주는 보상'], 'hot+save': ['더운 날도 알뜰하게, 시원하게'],
 };
 const COPY_MOOD = {
-  hearty: ['오후를 버틸 밥심이 필요한 날', '든든해야 일도 되는 법'],
-  light: ['속은 가볍게, 오후는 가뿐하게', '졸리지 않을 만큼만 먹고 싶은 날'],
-  spicy: ['스트레스는 매운맛으로 태우는 날', '오늘은 땀 좀 흘려야 풀린다'],
-  hangover: ['어제의 나를 용서하는 한 끼', '속이 먼저 살려 달라는 날'],
-  treat: ['오늘은 좀 써도 되는 날', '기분 내는 데 이유는 필요 없지'],
-  busy: ['고민할 시간도 아까운 날', '빨리 먹고 빨리 복귀하는 날'],
-  save: ['지갑은 지키고 배는 채우기', '월급날까지 버티는 한 끼'],
+  hearty: ['오후를 버틸 밥심이 필요한 날', '든든해야 일도 되는 법', '오늘은 배부르게 먹어도 되는 날', '점심을 대충 때우면 세 시에 후회한다', '밥심으로 굴러가는 직장인'],
+  light: ['속은 가볍게, 오후는 가뿐하게', '졸리지 않을 만큼만 먹고 싶은 날', '식곤증 없는 오후를 위하여', '가볍게 먹고 가볍게 일하기', '오늘은 위에게 휴식을'],
+  spicy: ['스트레스는 매운맛으로 태우는 날', '오늘은 땀 좀 흘려야 풀린다', '할 말은 많지만 일단 맵게 먹자', '화나는 일엔 캡사이신이 답', '맵게 먹고 개운하게 잊기'],
+  hangover: ['어제의 나를 용서하는 한 끼', '속이 먼저 살려 달라는 날', '다시는 안 마신다던 그 다음 날', '해장은 과학입니다', '국물 한 숟갈에 정신이 돌아온다'],
+  treat: ['오늘은 좀 써도 되는 날', '기분 내는 데 이유는 필요 없지', '열심히 번 돈, 맛있는 데 쓰자', '오늘의 나는 대접받을 자격이 있다', '점심 한 끼로 기분 전환'],
+  busy: ['고민할 시간도 아까운 날', '빨리 먹고 빨리 복귀하는 날', '회의와 회의 사이, 15분의 점심', '바빠도 굶지는 말자', '주문부터 식사까지 속전속결'],
+  save: ['지갑은 지키고 배는 채우기', '월급날까지 버티는 한 끼', '아낀 점심값이 모여 주말이 된다', '싸고 맛있으면 그게 맛집', '가성비로 승부하는 날'],
 };
 const COPY_WEATHER = {
-  cold: ['체감 {t}°, 손끝까지 시린 날', '입김 나오는 점심시간', '패딩으로도 안 되는 추위엔'],
-  chilly: ['바람이 제법 찬 오늘', '으슬으슬한 날엔 따뜻한 한 끼'],
-  rain: ['빗소리 들리는 점심', '우산 쓰고 멀리 가긴 싫은 날'],
-  snow: ['눈 오는 날엔 따뜻한 한 끼가 낭만', '창밖은 눈, 식탁엔 김 나는 한 그릇'],
-  hot: ['체감 {t}°, 불 앞에 서기 싫은 날', '땀 식힐 한 끼가 필요한 날'],
-  dust: ['미세먼지 나쁜 날, 멀리 가지 말고'],
-  nice: ['날씨가 아까운 점심', '걷기 좋은 날, 조금 멀리 가도 좋은'],
+  cold: ['체감 {t}°, 손끝까지 시린 날', '입김 나오는 점심시간', '패딩으로도 안 되는 추위엔', '코끝 빨개지는 날의 점심', '체감 {t}°, 김 나는 한 그릇이 간절하다', '칼바람 뚫고 갈 가치가 있는 곳'],
+  chilly: ['바람이 제법 찬 오늘', '으슬으슬한 날엔 따뜻한 한 끼', '겉옷 여미게 되는 날씨엔', '따뜻한 게 슬슬 당기는 계절'],
+  rain: ['빗소리 들리는 점심', '우산 쓰고 멀리 가긴 싫은 날', '비 오는 날엔 이런 게 당기죠', '창밖엔 비, 식탁엔 김', '축축한 날의 확실한 위로'],
+  snow: ['눈 오는 날엔 따뜻한 한 끼가 낭만', '창밖은 눈, 식탁엔 김 나는 한 그릇', '눈길 조심, 가까운 맛집으로', '첫눈 같은 설렘으로 고른 점심'],
+  hot: ['체감 {t}°, 불 앞에 서기 싫은 날', '땀 식힐 한 끼가 필요한 날', '에어컨 빵빵한 곳에서 한 끼', '더위 먹기 전에 맛있는 거 먹기', '체감 {t}°, 시원한 게 간절하다'],
+  dust: ['미세먼지 나쁜 날, 멀리 가지 말고', '마스크 쓰고 멀리 갈 순 없으니', '공기 나쁜 날엔 가까운 곳이 최고'],
+  nice: ['날씨가 아까운 점심', '걷기 좋은 날, 조금 멀리 가도 좋은', '이런 날 사무실에만 있긴 아깝다', '산책 겸 점심, 오늘이 그날', '하늘이 열일하는 날의 점심'],
 };
 const COPY_DAY = [
-  ['주말 출근엔 맛있는 거라도'], ['월요병엔 든든한 한 끼가 약', '한 주의 시작은 밥심으로'], ['화요일은 화끈하게'], ['일주일의 반, 후루룩 넘기기'],
-  ['목요일, 고기로 충전할 타이밍'], ['금요일이니까 조금 특별하게', '한 주 버틴 나에게 주는 점심'], ['주말 출근엔 맛있는 거라도'],
+  ['주말 출근엔 맛있는 거라도', '주말에 일하는 나, 잘 먹을 자격 있다'],
+  ['월요병엔 든든한 한 끼가 약', '한 주의 시작은 밥심으로', '월요일을 버티게 하는 건 점심뿐', '아직 월요일이라니, 밥이라도 맛있게'],
+  ['화요일은 화끈하게', '화요일, 슬슬 매운 게 당길 때', '아직 화요일? 화끈하게 넘기자'],
+  ['일주일의 반, 후루룩 넘기기', '수요일은 면 먹는 날', '주말까지 절반, 면발로 버티기'],
+  ['목요일, 고기로 충전할 타이밍', '금요일 같은 목요일을 위하여', '주말이 보이는 목요일엔 든든하게'],
+  ['금요일이니까 조금 특별하게', '한 주 버틴 나에게 주는 점심', '불금의 시작은 점심부터', '이번 주도 수고한 우리에게'],
+  ['주말 출근엔 맛있는 거라도', '주말에 일하는 나, 잘 먹을 자격 있다'],
 ];
-const COPY_PLAIN = ['오늘 점심, 고민은 여기까지', '뭐 먹을지 정해 드릴게요'];
+const COPY_PARTY = {
+  1: ['혼자여도 제대로 먹는 점심', '혼밥은 메뉴 선택이 자유라서 좋다', '눈치 볼 것 없는 혼밥 타임'],
+  2: ['둘이서 오붓하게', '마주 앉아 먹기 좋은 곳으로'],
+  4: ['셋넷이 모이면 메뉴 고르기가 일', '넷이서 나눠 먹으면 더 맛있다', '오늘 점심 멤버 확정, 이제 메뉴만'],
+  6: ['다 같이 가는 날엔 자리 넉넉한 곳으로', '단체로 가도 눈치 안 보이는 곳'],
+};
+const COPY_BUDGET = ['{b} 안에서 고르는 최선', '예산 {b}, 그 안에서 제일 맛있게', '{b}으로 누리는 확실한 행복'];
+const COPY_TIME = { early: ['아직 이르지만 벌써 배고픈 사람', '줄 서기 전에 먼저 가는 사람이 승자'], peak: ['지금 나가면 딱 좋은 시간', '점심시간, 1분도 아깝다'], late: ['늦은 점심엔 한산해서 좋다', '남들 다 먹은 뒤의 여유로운 한 끼'] };
+const COPY_PLAIN = ['오늘 점심, 고민은 여기까지', '뭐 먹을지 정해 드릴게요', '점심 메뉴 결정 장애 해결사', '"아무거나" 금지, 오늘은 이걸로', '결정은 제가, 식사는 맛있게'];
 // 아랫줄(메뉴): [앞, 뒤] 사이에 메뉴 이름이 들어간다
 const COPY_DISH = {
-  '국밥': [['뜨끈한 ', ' 한 뚝배기'], ['', '에 밥 말 시간']], '찌개': [['보글보글 ', ' 한 냄비'], ['밥도둑 ', ' 어때요?']],
-  '칼국수': [['후루룩 ', ' 한 그릇'], ['김 폴폴 ', ' 어때요?']], '냉면': [['살얼음 동동 ', ''], ['시원하게 ', ' 한 그릇']],
-  '짬뽕': [['얼큰하게 ', ' 한 사발'], ['국물까지 싹 ', '']], '중식': [['오늘은 ', ' 당기는 날'], ['짜장이냐 짬뽕이냐, ', '']],
-  '마라': [['혀끝 얼얼하게 ', ''], ['맵부심 켜고 ', '']], '돈까스': [['바삭하게 ', ' 한 판'], ['겉바속촉 ', '']],
-  '초밥': [['한 점 한 점 ', ''], ['깔끔하게 ', ' 어때요?']], '라멘·우동': [['진한 국물 ', ''], ['면발 탱글한 ', '']],
-  '덮밥': [['한 그릇 뚝딱 ', ''], ['쓱 비벼 ', ' 한 그릇']], '비빔밥': [['쓱쓱 비벼서 ', ''], ['', ' 한 그릇의 균형']],
-  '쌀국수': [['담백하고 뜨끈한 ', ''], ['고수 팍팍 ', '']], '파스타': [['포크 돌돌 ', ''], ['오늘은 ', ' 기분']],
-  '버거': [['한 입 가득 ', ''], ['육즙 가득 ', ' 어때요?']], '샐러드': [['산뜻하게 ', ' 한 접시'], ['가볍게 ', ' 어때요?']],
-  '분식': [['떡볶이엔 튀김, ', ' 한 상'], ['추억의 맛 ', '']], '고기': [['오늘은 ', ' 앞으로'], ['불맛 가득 ', '']],
-  '치킨': [['바삭한 ', ' 어때요?'], ['점심부터 ', '']], '매운 볶음': [['밥 비벼 먹는 ', ''], ['매콤하게 ', ' 한 판']],
-  '샌드위치': [['간단하게 ', ' 하나'], ['한 손에 ', '']], '백반': [['집밥 같은 ', ' 한 상'], ['반찬 푸짐한 ', '']],
-  '죽': [['속 편하게 ', ' 한 그릇'], ['부드럽게 ', '']], '전': [['지글지글 ', ' 한 판'], ['노릇노릇 ', '']],
-  '세계 음식': [['오늘은 색다르게 ', ''], ['멀리 안 가도 ', '']],
+  '국밥': [['뜨끈한 ', ' 한 뚝배기'], ['', '에 밥 말 시간'], ['뚝배기째 들이켜는 ', ''], ['깍두기 얹어 ', ' 한 술']],
+  '찌개': [['보글보글 ', ' 한 냄비'], ['밥도둑 ', ' 어때요?'], ['공깃밥 추가 각, ', ''], ['숟가락이 바빠지는 ', '']],
+  '칼국수': [['후루룩 ', ' 한 그릇'], ['김 폴폴 ', ' 어때요?'], ['겉절이 곁들여 ', ''], ['손맛 가득 ', '']],
+  '냉면': [['살얼음 동동 ', ''], ['시원하게 ', ' 한 그릇'], ['가위는 넣어 두세요, ', ''], ['이가 시리도록 ', '']],
+  '짬뽕': [['얼큰하게 ', ' 한 사발'], ['국물까지 싹 ', ''], ['불맛 제대로 ', ''], ['해물 듬뿍 ', ' 어때요?']],
+  '중식': [['오늘은 ', ' 당기는 날'], ['짜장이냐 짬뽕이냐, ', ''], ['탕수육은 부먹 찍먹? ', ''], ['웍 소리 들리는 ', '']],
+  '마라': [['혀끝 얼얼하게 ', ''], ['맵부심 켜고 ', ''], ['재료 담는 재미, ', ''], ['중독은 이미 시작됐다, ', '']],
+  '돈까스': [['바삭하게 ', ' 한 판'], ['겉바속촉 ', ''], ['소스 듬뿍 ', ' 어때요?'], ['칼질하는 맛, ', '']],
+  '초밥': [['한 점 한 점 ', ''], ['깔끔하게 ', ' 어때요?'], ['간장 살짝 찍어 ', ''], ['입에서 녹는 ', '']],
+  '라멘·우동': [['진한 국물 ', ''], ['면발 탱글한 ', ''], ['국물부터 한 모금, ', ''], ['후루룩 소리 나게 ', '']],
+  '덮밥': [['한 그릇 뚝딱 ', ''], ['쓱 비벼 ', ' 한 그릇'], ['숟가락 하나면 충분한 ', ''], ['밥 위의 행복, ', '']],
+  '비빔밥': [['쓱쓱 비벼서 ', ''], ['', ' 한 그릇의 균형'], ['고추장 한 숟갈 ', ''], ['채소 듬뿍 ', ' 어때요?']],
+  '쌀국수': [['담백하고 뜨끈한 ', ''], ['고수 팍팍 ', ''], ['국물이 맑아서 좋은 ', ''], ['숙주 듬뿍 ', ' 한 그릇']],
+  '파스타': [['포크 돌돌 ', ''], ['오늘은 ', ' 기분'], ['크림이냐 토마토냐, ', ''], ['점심의 작은 호사, ', '']],
+  '버거': [['한 입 가득 ', ''], ['육즙 가득 ', ' 어때요?'], ['두 손으로 꽉 쥐고 ', ''], ['감튀는 거들 뿐, ', '']],
+  '샐러드': [['산뜻하게 ', ' 한 접시'], ['가볍게 ', ' 어때요?'], ['죄책감 없는 ', ''], ['아삭아삭 ', ' 한 끼']],
+  '분식': [['떡볶이엔 튀김, ', ' 한 상'], ['추억의 맛 ', ''], ['이것저것 시켜 나눠 먹는 ', ''], ['학교 앞 그 맛, ', '']],
+  '고기': [['오늘은 ', ' 앞으로'], ['불맛 가득 ', ''], ['점심부터 ', ', 안 될 이유 없죠'], ['쌈 한 입 크게, ', '']],
+  '치킨': [['바삭한 ', ' 어때요?'], ['점심부터 ', ''], ['치킨은 언제나 옳다, ', ''], ['한 조각의 행복 ', '']],
+  '매운 볶음': [['밥 비벼 먹는 ', ''], ['매콤하게 ', ' 한 판'], ['불판 위에서 지글지글 ', ''], ['볶음밥까지가 코스, ', '']],
+  '샌드위치': [['간단하게 ', ' 하나'], ['한 손에 ', ''], ['든든하고 깔끔한 ', ''], ['자리에서도 좋은 ', '']],
+  '백반': [['집밥 같은 ', ' 한 상'], ['반찬 푸짐한 ', ''], ['엄마 손맛 그리운 날 ', ''], ['질리지 않는 ', ' 어때요?']],
+  '죽': [['속 편하게 ', ' 한 그릇'], ['부드럽게 ', ''], ['위를 달래 주는 ', ''], ['따끈하고 순한 ', '']],
+  '전': [['지글지글 ', ' 한 판'], ['노릇노릇 ', ''], ['기름 냄새에 끌리는 ', ''], ['막걸리는 참고 ', '만']],
+  '세계 음식': [['오늘은 색다르게 ', ''], ['멀리 안 가도 ', ''], ['점심에 떠나는 여행, ', ''], ['늘 먹던 거 말고 ', '']],
 };
+const COPY_DISH_ANY = [['오늘의 정답은 ', ''], ['고민 끝, ', ''], ['', ' 먹으러 갈 사람?'], ['오늘은 ', ' 어때요?'], ['이럴 땐 역시 ', ''], ['', ', 콜?']];
+// 페이지를 열 때마다, 그리고 조건을 바꾸거나 '다른 추천'을 누를 때마다 다른 문구가 나오게 한다
+const copySeed = pageSeed;
 function pickCopy(list, salt) {
-  let h = 7; const key = todayKey() + '|' + state.shuffle + '|' + salt;
+  let h = copySeed; const key = [state.shuffle, state.mood, state.budget, state.party, state.pref, salt].join('|');
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
   return list[h % list.length];
 }
@@ -462,15 +510,19 @@ function heroCopy(dish, ctx) {
   const mk = ctx.mood && COPY_MOOD[ctx.mood.key] ? ctx.mood.key : '';
   const fits = { weather: 0, day: 0 };
   for (const a of (dish && dish.attrs) || []) for (const { w: wt, src } of ctx.weights.get(a) || []) if (src in fits) fits[src] += wt;
-  const comboKey = (wk === 'snow' ? 'cold' : wk) + '+' + mk;
-  let lines;
-  if (mk && COPY_COMBO[comboKey]) lines = COPY_COMBO[comboKey];
-  else if (mk) lines = COPY_MOOD[mk];
-  else if (wk && (fits.weather > 0.5 || wk === 'nice' || wk === 'dust')) lines = COPY_WEATHER[wk]; // 날씨와 상관없는 메뉴엔 날씨 얘기를 하지 않는다
-  else if (fits.day > 0.5) lines = COPY_DAY[dayIndex()];
-  else lines = COPY_PLAIN;
-  const kicker = pickCopy(lines, 'k').replace('{t}', w ? Math.round(w.feels) : '');
-  const [pre, post] = pickCopy((dish && COPY_DISH[dish.key]) || [['오늘은 ', ' 어때요?']], 'd');
+  // 지금 상황에 맞는 문구를 모두 모은다. 구체적인 조합일수록 여러 번 넣어 더 자주 나오게 한다.
+  const pool = [], add = (list, times = 1) => { for (let i = 0; i < times; i++) pool.push(...(list || [])); };
+  const weatherOk = wk && (fits.weather > 0.5 || wk === 'nice' || wk === 'dust'); // 날씨와 상관없는 메뉴엔 날씨 얘기를 하지 않는다
+  if (mk) { add(COPY_COMBO[(wk === 'snow' ? 'cold' : wk) + '+' + mk], 3); add(COPY_MOOD[mk], 2); }
+  if (weatherOk) add(COPY_WEATHER[wk], mk ? 1 : 3);
+  if (fits.day > 0.5) add(COPY_DAY[dayIndex()], 2);
+  if (ctx.party) add(COPY_PARTY[ctx.party.n]);
+  if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
+  const hm = new Date().getHours() * 60 + new Date().getMinutes();
+  add(COPY_TIME[hm < 690 ? 'early' : hm <= 780 ? 'peak' : 'late']);
+  if (pool.length < 4) add(COPY_PLAIN);
+  const kicker = pickCopy(pool, 'k').replace('{t}', w ? Math.round(w.feels) : '');
+  const [pre, post] = pickCopy([...((dish && COPY_DISH[dish.key]) || []), ...((dish && COPY_DISH[dish.key]) || []), ...COPY_DISH_ANY], 'd');
   return { kicker, pre, post };
 }
 
@@ -488,7 +540,7 @@ function attrScore(attrs, ctx) {
 }
 
 function jitter(id) {
-  const key = `${id}|${todayKey()}|${state.shuffle}`;
+  const key = `${id}|${pageSeed}|${state.shuffle}`; // 페이지를 열 때마다, '다른 추천'마다 달라진다
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0) / 4294967296;
@@ -509,7 +561,7 @@ function scoreOf(r, ctx) {
   const n = r.review_count, avg = r.rating_avg ?? 0;
   const nv = naverPoint(r);
   let s;
-  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 1.5;
+  if (nv != null) s = 3.5 + ((nv * 4 + avg * n) / (4 + n) - 3.5) * 0.9;
   else {
     const kw = r.ext_score ? Math.min(r.ext_reviews || 0, 10) * 0.3 : 0;
     s = (3.5 * 3 + avg * n + (r.ext_score || 0) * kw) / (3 + n + kw) - 0.4;
@@ -534,8 +586,7 @@ function scoreOf(r, ctx) {
     s += a.s * 0.6 - 1.2; why = a.why;
   }
   // 어제·그제 1순위였던 집은 잠시 쉬게 해서 매일 같은 집이 나오지 않게 한다
-  const shownAgo = ctx.recentTop && ctx.recentTop.get(r.id);
-  if (shownAgo) s -= shownAgo === 1 ? 2.2 : shownAgo === 2 ? 1.4 : 0.7;
+  s -= (ctx.shown && ctx.shown.get(r.id)) || 0;
 
   // 3) 거리, 가격
   const walk = r._walk;
@@ -591,7 +642,7 @@ function scoreOf(r, ctx) {
 
   if (!r._lunch) s -= 6;         // 카페·편의점은 점심 추천에서 뒤로
   if (r.image) s += 0.25;
-  s += jitter(r.id) * 0.9 * ctx.random; // 매일, 그리고 '다른 추천'마다 조금씩 다르게
+  s += jitter(r.id) * 2.4 * ctx.random; // 열 때마다, 그리고 '다른 추천'마다 다르게
 
   why.sort((a, b) => b.w - a.w);
   // 이유 순서: 가장 큰 이유 → 예산 → 나머지
@@ -645,16 +696,24 @@ function pickTop(count) {
   return picks;
 }
 
-// 최근 며칠 1순위로 보여 준 집 (이 기기 기준)
-function recentTops() {
-  const today = todayKey(), map = new Map();
-  for (const t of LS.get('tops', [])) { const ago = daysSince(t.d); if (t.d !== today && ago >= 1 && ago <= 3) map.set(t.id, Math.min(ago, map.get(t.id) || 9)); }
-  return map;
+// 최근에 '오늘의 추천'으로 보여 준 집 (이 기기 기준). 방금 본 집일수록 크게 뒤로 미뤄, 열 때마다 다른 집이 나오게 한다.
+const shownPenalty = new Map();
+{
+  const now = Date.now();
+  for (const t of LS.get('shown', [])) {
+    const h = (now - t.t) / 3600000;
+    const p = h < 0.5 ? 3.2 : h < 6 ? 2.4 : h < 30 ? 1.6 : h < 80 ? 0.8 : 0;
+    if (p) shownPenalty.set(t.id, Math.max(p * (t.top ? 1.3 : 1), shownPenalty.get(t.id) || 0));
+  }
 }
-function rememberTop(r) {
-  const today = todayKey(), tops = LS.get('tops', []).filter(t => daysSince(t.d) <= 5);
-  if (!r || tops.some(t => t.d === today)) return;
-  tops.push({ d: today, id: r.id }); LS.set('tops', tops);
+let shownSaved = -1;
+function rememberShown(picks) {
+  if (shownSaved === state.shuffle || !picks.length) return; // 한 번 연 화면(또는 '다른 추천' 한 번)에 한 번만 기록
+  shownSaved = state.shuffle;
+  const now = Date.now();
+  const list = LS.get('shown', []).filter(t => now - t.t < 80 * 3600000).slice(-60);
+  picks.forEach((r, i) => list.push({ id: r.id, t: now, top: i === 0 ? 1 : 0 }));
+  LS.set('shown', list);
 }
 
 // ══════════ 그리기 ══════════
@@ -686,7 +745,8 @@ const ratingShort = r => (r.review_count ? `★ ${r.rating_avg.toFixed(1)}` : r.
 
 function photoHtml(r, spec) {
   const ph = `<span class="ph">${iconOf(r)}</span>`;
-  return r.image ? `${ph}<img src="${esc(thumb(r.image, spec))}" data-o="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async" onerror="imgFail(this)">` : ph;
+  const src = (r._sig && r._sig.i) || r.image; // 대표 메뉴 사진이 있으면 그것을 메인 사진으로
+  return src ? `${ph}<img src="${esc(thumb(src, spec))}" data-o="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async" onerror="imgFail(this)">` : ph;
 }
 
 function renderHero() {
@@ -772,7 +832,7 @@ function render() {
     r._score = s.score; r._reasons = s.reasons; r._best = s.best; r._item = s.item; r._fit = s.fit; r._inBudget = s.inBudget; r._role = '';
   }
   const picks = state.picks = pickTop(5);
-  if (state.loaded && !state.shuffle && ['ok', 'error', 'noloc'].includes(state.weatherState)) rememberTop(picks[0]);
+  if (state.loaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) clearTimeout(rememberShown.timer), rememberShown.timer = setTimeout(() => rememberShown(state.picks), 4000); // 잠깐 스쳐 간 화면은 세지 않는다
   renderHero();
 
   // 추천 카드
@@ -851,7 +911,7 @@ function renderList() {
           <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
           <div class="rating">${ratingHtml(r)}</div>
           ${r._sig ? `<div class="menus"><span class="sig-chip">대표</span><b>${esc(r._sig.n)}</b>${r._sig.p ? ` <span class="sig-price">${won(r._sig.p)}</span>` : ''}</div>` : ''}
-          ${r._items.length > 1 ? `<ul class="more-menus">${r._items.slice(1, 4).map(m => `<li><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul>` : ''}
+          ${r._items.length > 1 ? `<ul class="more-menus">${r._items.filter(m => m !== r._sig).slice(0, 3).map(m => `<li><span>${esc(m.n)}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul>` : ''}
           ${meta ? `<div class="meta">${meta}</div>` : ''}
           ${tagsHtml(r, 4)}
         </div>
@@ -941,9 +1001,9 @@ function renderDetail(reviews) {
       ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} · ` : ''}방문자 리뷰 ${(r.nv_visitors || 0).toLocaleString()} · 블로그 ${(r.nv_blogs || 0).toLocaleString()}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
-      <div class="sig-box"><span class="sig-chip">대표 메뉴</span><strong>${esc(r._sig.n)}</strong>${r._sig.p ? `<b>${won(r._sig.p)}</b>` : ''}</div>
+      <div class="sig-box">${r._sig.i ? `<img class="sig-img" src="${esc(thumb(r._sig.i, 'C160x160'))}" data-o="${esc(r._sig.i)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ''}<span class="sig-chip">대표 메뉴</span><strong>${esc(r._sig.n)}</strong>${r._sig.p ? `<b>${won(r._sig.p)}</b>` : ''}</div>
       ${r._item && r._item.n !== r._sig.n ? `<div class="sig-box today"><span class="sig-chip">오늘 추천</span><strong>${esc(r._item.n)}</strong>${r._item.p ? `<b>${won(r._item.p)}</b>` : ''}</div>` : ''}
-      <ul class="menu-list${priced ? '' : ' plain'}">${r._items.slice(1, 15).filter(m => !(r._item && m.n === r._item.n)).map(m =>
+      <ul class="menu-list${priced ? '' : ' plain'}">${r._items.filter(m => m !== r._sig && !(r._item && m.n === r._item.n)).slice(0, 14).map(m =>
         `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}${m.side ? ' <small class="side">곁들임</small>' : ''}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
     ${tagsHtml(r)}
     ${r.link || r.nv_link ? `<p class="hint">${/(ldb|pup-review|naverbooking|myplace)-phinf\.pstatic\.net/.test(r.image) ? '사진·메뉴·리뷰 출처: 네이버 플레이스' : `사진·메뉴 출처: 카카오맵${r.nv_link ? ' · 리뷰 수·별점 출처: 네이버 플레이스' : ''}`}</p>` : ''}
@@ -1400,7 +1460,10 @@ $('#catChips').addEventListener('click', e => {
 });
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
 $('#btnMore').addEventListener('click', () => { state.limit += 24; renderList(); });
-$('#btnShuffle').addEventListener('click', () => { state.shuffle++; intro(); render(); });
+$('#btnShuffle').addEventListener('click', e => {
+  const b = e.currentTarget; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); // 주사위 굴리기
+  state.shuffle++; intro(); render();
+});
 $('#prefs').addEventListener('click', e => {
   const b = e.target.closest('[data-pref]');
   if (!b) return;
