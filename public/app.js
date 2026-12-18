@@ -476,7 +476,25 @@ const COPY_PARTY = {
   6: ['다 같이 가는 날엔 자리 넉넉한 곳으로', '단체로 가도 눈치 안 보이는 곳'],
 };
 const COPY_BUDGET = ['{b} 안에서 고르는 최선', '예산 {b}, 그 안에서 제일 맛있게', '{b}으로 누리는 확실한 행복'];
-const COPY_TIME = { early: ['아직 이르지만 벌써 배고픈 사람', '줄 서기 전에 먼저 가는 사람이 승자'], peak: ['지금 나가면 딱 좋은 시간', '점심시간, 1분도 아깝다'], late: ['늦은 점심엔 한산해서 좋다', '남들 다 먹은 뒤의 여유로운 한 끼'] };
+// 식권대장을 쓸 수 있는 시간: 11시 ~ 15시
+const OPEN_MIN = 11 * 60, CLOSE_MIN = 15 * 60;
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
+function voucherHtml() {
+  const m = nowMin();
+  if (m < OPEN_MIN) return `<span class="vch">🎫 식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
+  if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">🎫 식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
+  return '<span class="vch off">🎫 오늘 식권 시간 끝 <em>11시~3시</em></span>';
+}
+function timeSlot() {
+  const m = nowMin();
+  return m < OPEN_MIN ? 'before' : m < 690 ? 'early' : m <= 780 ? 'peak' : m < CLOSE_MIN - 30 ? 'late' : m < CLOSE_MIN ? 'last' : 'closed';
+}
+const COPY_TIME = {
+  before: ['식권은 11시부터, 메뉴는 지금 정해 두기', '11시 땡 하면 바로 출발', '오전 내내 점심 생각뿐'],
+  last: ['식권 마감 3시, 서두르세요', '3시 전에 결제해야 합니다, 얼른'],
+  closed: ['오늘 식권 시간은 끝, 내일 메뉴 미리 정하기', '내일 점심은 미리 골라 두는 사람이 승자'],
+  early: ['아직 이르지만 벌써 배고픈 사람', '줄 서기 전에 먼저 가는 사람이 승자'], peak: ['지금 나가면 딱 좋은 시간', '점심시간, 1분도 아깝다'], late: ['늦은 점심엔 한산해서 좋다', '남들 다 먹은 뒤의 여유로운 한 끼'] };
 const COPY_PLAIN = ['오늘 점심, 고민은 여기까지', '뭐 먹을지 정해 드릴게요', '점심 메뉴 결정 장애 해결사', '"아무거나" 금지, 오늘은 이걸로', '결정은 제가, 식사는 맛있게'];
 // 아랫줄(메뉴): [앞, 뒤] 사이에 메뉴 이름이 들어간다
 const COPY_DISH = {
@@ -544,8 +562,8 @@ function heroCopy(dish, ctx) {
   if (fits.day > 0.5) add(COPY_DAY[dayIndex()], 2);
   if (ctx.party) add(COPY_PARTY[ctx.party.n]);
   if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
-  const hm = new Date().getHours() * 60 + new Date().getMinutes();
-  add(COPY_TIME[hm < 690 ? 'early' : hm <= 780 ? 'peak' : 'late']);
+  const slot = timeSlot();
+  add(COPY_TIME[slot], slot === 'last' || slot === 'closed' || slot === 'before' ? 2 : 1);
   if (pool.length < 4) add(COPY_PLAIN);
   // 1순위 식당의 사실: 가까움·리뷰·가격·신규·단골
   const r = (state.picks || [])[0];
@@ -821,7 +839,7 @@ function renderHero() {
   } else if (state.weatherState === 'noloc') weatherText = '<span>날씨 추천을 받으려면 위치를 설정하세요</span>';
   else if (state.weatherState === 'error') weatherText = '<span>날씨를 불러오지 못했어요 <button class="link" data-act="reload-weather">다시 시도</button></span>';
   else weatherText = '<span>날씨 확인 중…</span>';
-  $('#eyebrow').innerHTML = `<span>${dateText}</span>${weatherText}
+  $('#eyebrow').innerHTML = `<span>${dateText}</span>${weatherText}<span id="vch">${voucherHtml()}</span>
     <button class="link" data-act="loc">📍 ${state.loc ? esc(state.loc.name) : '위치 설정'}</button>`;
   document.body.dataset.mood = state.cond ? state.cond.mood : '';
 
@@ -1831,3 +1849,6 @@ new MutationObserver(() => {
     requestAnimationFrame(tick);
   }
 }).observe($('#log'), { childList: true });
+
+// 식권 사용 시간 안내는 1분마다 새로 쓴다
+setInterval(() => { const el = document.getElementById('vch'); if (el) el.innerHTML = voucherHtml(); }, 60000);

@@ -846,3 +846,9 @@ button.cal-d:active { transform: scale(.94); }
 .log-list .del:hover { opacity: 1; background: var(--card-2); }
 .log-foot { text-align: center; }
 @media (max-width: 820px) { #dlgLog { width: 100vw; } .wallet-n b { font-size: 38px; } }
+
+/* 식권 사용 시간 (11시~3시) */
+.vch em { font-style: normal; color: var(--muted); font-weight: 500; margin-left: 4px; }
+.vch.on { color: #0f9d76; }
+.vch.soon, .vch.soon em { color: #e5484d; font-weight: 700; }
+.vch.off { color: var(--muted); }
