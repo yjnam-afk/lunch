@@ -12,7 +12,15 @@
     <div class="wrap top-inner">
       <h1 class="brand"><span class="logo" role="img" aria-label="MoMuChi"></span><small>식권대장 음식점</small></h1>
       <div class="top-actions">
-        <button class="btn" id="btnLog">로그인</button>
+        <button class="btn" id="btnLog"></button>
+        <script>
+          // 화면이 처음 그려질 때부터 맞는 글자가 나오게 한다: 로그인했으면 닉네임, 아니면 '로그인'
+          (function () {
+            var name = '';
+            try { name = new URLSearchParams(location.search).get('nick') || JSON.parse(localStorage.getItem('lunch.nickname') || '""') || ''; } catch (e) { /* 저장소를 못 쓰는 환경 */ }
+            document.getElementById('btnLog').textContent = name || '로그인';
+          })();
+        </script>
         <div class="coach" id="coach" role="status" hidden>
           <button type="button" class="coach-x" data-coach="x" aria-label="닫기">✕</button>
           <strong>이번 달 식대, 여기서 챙겨요</strong>
