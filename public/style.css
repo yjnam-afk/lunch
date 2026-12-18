@@ -959,3 +959,4 @@ button.cal-d:active { transform: scale(.94); }
 .mood.on span { animation: moodspin .7s var(--ease); }
 @keyframes moodpop { 0% { transform: scale(.8); } 30% { transform: scale(1.22) rotate(-5deg); } 55% { transform: scale(.95) rotate(4deg); } 78% { transform: scale(1.07) rotate(-2deg); } 100% { transform: none; } }
 @keyframes moodspin { 0% { transform: scale(.5) rotate(-40deg); } 45% { transform: scale(1.7) rotate(20deg); } 100% { transform: none; } }
+.log-stats.two { grid-template-columns: 1fr 1fr; }

@@ -1316,7 +1316,7 @@ function renderLog() {
           <button type="button" class="del" data-unvisit="${v.restaurant_id}|${v.visited_on}" aria-label="기록 지우기" title="기록 지우기">✕</button>`}</li>`;
       }).join('')}</ul>` : `<p class="hint">${sikdaeOn() ? '이 달 결제 내역이 없습니다.' : '이 달 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.'}</p>`}
     </section>
-    <p class="hint log-foot">식권대장으로 로그인하면 어느 기기에서든 같은 기록이 보입니다 · 전체 방문 ${state.visits.length}번 · 가본 곳 ${visitInfo.size}곳</p>`;
+    <div class="log-stats two"><div><b>${state.visits.length.toLocaleString('ko-KR')}번</b>전체 방문</div><div><b>${visitInfo.size.toLocaleString('ko-KR')}곳</b>가본 곳</div></div>`;
 }
 // ── 식권대장에서 불러오기 ──
 // 마지막으로 불러온 결과(잔액·사이트에 없는 식당 내역)는 이 기기에만 적어 둔다. 비밀번호는 어디에도 남기지 않는다.
