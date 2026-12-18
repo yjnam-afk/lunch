@@ -884,12 +884,13 @@ function photoHtml(r, spec) {
 
 // 처음 열 때는 음식점·날씨·내 기록이 차례로 도착하며 추천이 그때마다 바뀐다.
 // 셋이 다 모일 때까지 헤드라인을 기다리게 해, 문구가 바뀌며 줄 수가 달라지는 일이 없게 한다. (늦어도 2.5초 뒤에는 보여 준다)
-let heroReady = false, visitsLoaded = false;
+let heroReady = false, visitsLoaded = false, heroKept = null;
+let syncPending = false; // 식권대장 내역을 새로 받는 중이면 그것까지 기다린다
 setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro(); render(); } } }, 2500);
 
 function renderHero() {
   const ctx = state.ctx || buildContext();
-  if (!heroReady && state.loaded && visitsLoaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
+  if (!heroReady && state.loaded && visitsLoaded && !syncPending && ['ok', 'error', 'noloc'].includes(state.weatherState)) { heroReady = true; intro(); }
   const now = new Date();
   const ld = lunchDay();
   $('#picksTitle').textContent = `${ld.today ? '오늘' : ctx.day.name}의 추천`;
@@ -910,7 +911,10 @@ function renderHero() {
   const first = heroReady ? (state.picks || [])[0] : null;
   const topDish = first && claimable(first) && first._best; // 주력이 아닌 음식 이름을 헤드라인에 걸지 않는다
   if (topDish) {
-    const copy = heroCopy(topDish, ctx);
+    // 같은 조건·같은 메뉴라면 문구를 다시 뽑지 않는다 (뒤늦게 다시 그려질 때 문구가 바뀌며 줄 수가 달라지지 않게)
+    const copyKey = [state.shuffle, state.mood, state.budget, state.party, state.pref, topDish.key, ld.key].join('|');
+    const copy = heroKept && heroKept.key === copyKey ? heroKept.copy : heroCopy(topDish, ctx);
+    heroKept = { key: copyKey, copy };
     let wi = 0;
     const words = t => esc(t).split(/(\s+)/).map(x => (x.trim() ? `<span class="w" style="--i:${wi++}">${x}</span>` : x)).join('');
     const kick = words(copy.kicker), pre = words(copy.pre);
@@ -1379,7 +1383,7 @@ async function autoSync() {
     else { LS.set('sikdae', { ...sk, balance: r.balance, at: Date.now() }); await loadVisits(); }
     if ($('#dlgLog').open) renderLog();
   } catch { /* 다음에 다시 시도한다 */ }
-  finally { syncing = false; }
+  finally { syncing = false; if (syncPending) { syncPending = false; render(); } }
 }
 // 로그아웃: 이 기기에 적어 둔 닉네임과 식권대장 로그인 상태를 지운다. 서버의 기록은 그대로 남아 다시 로그인하면 보인다.
 async function logout() {
@@ -1922,6 +1926,7 @@ $('#log').addEventListener('click', async e => {
 
 // ══════════ 시작 ══════════
 if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그인'으로 보여 준다
+{ const sk = LS.get('sikdae', null); syncPending = sikdaeLive() && Date.now() - sk.at >= 60000; } // 곧 식권대장 내역을 새로 받을 예정인지
 render();
 loadRestaurants().then(loadVisits).then(autoSync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
