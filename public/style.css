@@ -120,9 +120,12 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ── 히어로: 오늘의 한 줄 + 기분 ── */
 .hero { padding: 44px 0 34px; }
 .eyebrow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; font-weight: 650; }
-.eyebrow > * {
+/* 정보(날짜·날씨)는 그냥 글자로, 누를 수 있는 것(위치)만 버튼 모양으로 */
+.eyebrow > span { color: var(--ink); }
+.eyebrow > span + span::before { content: '·'; margin-right: 8px; color: var(--muted); }
+.eyebrow > button {
   background: var(--card); box-shadow: 0 0 0 1px var(--line);
-  border-radius: 999px; padding: 6px 13px; text-decoration: none;
+  border-radius: 999px; padding: 6px 13px; text-decoration: none; margin-left: 4px;
 }
 .eyebrow em { font-style: normal; color: var(--muted); font-weight: 500; margin-left: 4px; }
 .eyebrow .link { cursor: pointer; }
@@ -142,10 +145,12 @@ button { -webkit-tap-highlight-color: transparent; }
   white-space: nowrap;
 }
 .headline .emo { font-size: .8em; margin-right: .12em; }
-.subline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 40px; margin-top: 6px; font-size: 15px; font-weight: 650; }
-.subline > span { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: var(--card); box-shadow: var(--shadow); color: var(--ink); white-space: nowrap; }
-.subline .sub-day { padding-left: 6px; background: linear-gradient(100deg, var(--accent), var(--accent-2)); color: var(--accent-ink); font-weight: 800; box-shadow: 0 8px 22px var(--accent-soft); }
-.subline .sub-day b { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(255, 255, 255, .92); color: var(--accent); font-size: 14px; font-weight: 900; }
+/* 오늘의 조건 한 줄: 버튼처럼 보이지 않게 배경·그림자 없이 글자로만 */
+.subline { display: flex; flex-wrap: wrap; gap: 6px 0; align-items: center; min-height: 32px; margin-top: 8px; font-size: 16px; font-weight: 600; color: var(--muted); }
+.subline > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.subline > span + span::before { content: ''; width: 1px; height: 13px; background: var(--line); margin: 0 12px; }
+.subline .sub-day { color: var(--ink); font-weight: 800; font-size: 1.12em; background: linear-gradient(transparent 62%, var(--accent-soft) 62%); padding-right: 4px; }
+.subline .sub-day b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-ink); font-size: 13px; font-weight: 900; }
 .mood-block { margin-top: 26px; display: flex; flex-direction: column; gap: 10px; }
 .mood-label { font-size: 13px; font-weight: 750; color: var(--muted); }
 .moods { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -511,8 +516,8 @@ textarea { resize: vertical; }
 @media (max-width: 820px) {
   .wrap { padding: 0 16px; }
   .hero { padding: 26px 0 24px; }
-  .subline { font-size: 13.5px; gap: 6px; }
-  .subline > span { padding: 7px 11px; }
+  .subline { font-size: 14px; }
+  .subline > span + span::before { margin: 0 9px; }
   .moods { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 8px; scrollbar-width: none; }
   .moods::-webkit-scrollbar { display: none; }
   .mood { flex: none; }
