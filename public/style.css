@@ -584,3 +584,14 @@ textarea { resize: vertical; }
 .more-menus li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .82; }
 .more-menus li b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .82; }
 .card .menus { font-size: 14px; }
+
+/* 로고: 말풍선의 ? 가 ! 로 바뀐다 */
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo { position: relative; display: block; height: 50px; aspect-ratio: 376 / 150; margin: -4px 0 0 -6px; }
+.logo img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.logo .e { opacity: 0; animation: logo-flip 6s ease-in-out infinite; }
+.logo .q { animation: logo-flip-q 6s ease-in-out infinite; }
+@keyframes logo-flip { 0%, 52% { opacity: 0; } 60%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes logo-flip-q { 0%, 52% { opacity: 1; } 60%, 92% { opacity: 0; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .logo img { animation: none !important; } }
+@media (max-width: 640px) { .logo { height: 38px; } }
