@@ -8,8 +8,14 @@
 //   node scripts/sikdae-import.js --quick    목록만 (이름·분류·좌표)
 //   node scripts/sikdae-import.js --check    로그인 없이 식권대장 서버 연결만 확인
 //
-// 아이디/비밀번호는 실행할 때 직접 입력하며 어디에도 저장하지 않습니다.
+//   node scripts/sikdae-import.js --save-login   자동 실행용으로 로그인 정보를 이 PC에 암호화 저장
+//   node scripts/sikdae-import.js --auto         저장해 둔 로그인 정보로 묻지 않고 실행 (작업 스케줄러용)
+//
+// 아이디/비밀번호는 실행할 때 직접 입력하며, --save-login 을 쓸 때만 저장합니다.
+// 저장은 Windows 데이터 보호(DPAPI)로 암호화해 data/sikdae-login.dat 에 두며, 이 PC의 이 Windows 계정에서만 풀립니다.
 // (환경변수 SIKDAE_ID / SIKDAE_PW 로 줄 수도 있습니다.)
+//
+// 받은 목록에 없는 기존 식권대장 식당은 '제휴 종료'로 숨기고, 처음 보는 식당은 신규로 등록합니다.
 //
 // 주의: 식권대장의 공식 공개 API가 아니라 앱이 쓰는 주소를 그대로 호출합니다.
 // 앱이 바뀌면 동작하지 않을 수 있고, 식권대장 이용약관상 허용되지 않을 수 있습니다.
@@ -19,6 +25,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
+const { spawnSync } = require('node:child_process');
 
 const OAUTH = 'https://oauth.sikdae.com';
 const API = 'https://api.sikdae.com';
@@ -98,6 +105,25 @@ function createPrompt() {
   return { question, close: () => rl.close() };
 }
 
+// ---------- 로그인 정보 저장 (Windows DPAPI) ----------
+const LOGIN_FILE = path.join(__dirname, '..', 'data', 'sikdae-login.dat');
+function powershell(script, input) {
+  const r = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { input, encoding: 'utf8', windowsHide: true });
+  if (r.status !== 0) throw new Error('Windows 암호화 기능을 쓰지 못했습니다: ' + String(r.stderr || '').trim().split('\n')[0]);
+  return r.stdout.trim();
+}
+function saveLogin(id, pw) {
+  const plain = Buffer.from(JSON.stringify({ id, pw }), 'utf8').toString('base64');
+  const enc = powershell('$p = [Console]::In.ReadToEnd().Trim(); ConvertTo-SecureString $p -AsPlainText -Force | ConvertFrom-SecureString', plain);
+  fs.mkdirSync(path.dirname(LOGIN_FILE), { recursive: true });
+  fs.writeFileSync(LOGIN_FILE, enc);
+}
+function loadLogin() {
+  if (!fs.existsSync(LOGIN_FILE)) throw new Error('저장된 로그인 정보가 없습니다. sikdae-auto-setup.bat 을 먼저 실행해 주세요.');
+  const plain = powershell('$s = [Console]::In.ReadToEnd().Trim() | ConvertTo-SecureString; [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))', fs.readFileSync(LOGIN_FILE, 'utf8'));
+  return JSON.parse(Buffer.from(plain, 'base64').toString('utf8'));
+}
+
 // ---------- 로그인 ----------
 async function fetchPublicKey() {
   const r = await call('GET', `${OAUTH}/open/v2/kms/public/${KMS_KEY_ID}`);
@@ -161,6 +187,7 @@ function toRestaurant(store, detail, menuGroups) {
     menus: [...new Set(items.map(m => String(m.name || '').replace(/,/g, ' ').trim()).filter(Boolean))].slice(0, 8).join(','),
     price: median(prices),
     memo,
+    source: 'sikdae',
   };
 }
 
@@ -172,14 +199,23 @@ async function main() {
     return;
   }
 
-  const prompt = createPrompt();
-  const id = process.env.SIKDAE_ID || await prompt.question('식권대장 아이디: ');
-  const pw = process.env.SIKDAE_PW || await prompt.question('비밀번호 (입력해도 화면에 표시되지 않습니다. 입력 후 Enter): ', true);
-  prompt.close();
+  let id, pw;
+  if (args.has('--auto')) ({ id, pw } = loadLogin());
+  else {
+    const prompt = createPrompt();
+    id = process.env.SIKDAE_ID || await prompt.question('식권대장 아이디: ');
+    pw = process.env.SIKDAE_PW || await prompt.question('비밀번호 (입력해도 화면에 표시되지 않습니다. 입력 후 Enter): ', true);
+    prompt.close();
+  }
   if (!id || !pw) throw new Error('아이디와 비밀번호가 필요합니다.');
 
   console.log('로그인 중…');
   await login(id, pw);
+  if (args.has('--save-login')) {
+    saveLogin(id, pw);
+    console.log('로그인 확인됨. 로그인 정보를 이 PC에 암호화해 저장했습니다: ' + LOGIN_FILE);
+    return;
+  }
 
   console.log('제휴 식당 목록을 받는 중…');
   const listRes = await call('GET', `${API}/store/v5`, { auth: true });
@@ -219,10 +255,10 @@ async function main() {
   try {
     const h = { 'Content-Type': 'application/json' };
     if (process.env.LUNCH_PASSCODE) h['X-Passcode'] = encodeURIComponent(process.env.LUNCH_PASSCODE);
-    const res = await fetch(`${SITE}/api/import`, { method: 'POST', headers: h, body: JSON.stringify({ items: restaurants }) });
+    const res = await fetch(`${SITE}/api/import`, { method: 'POST', headers: h, body: JSON.stringify({ items: restaurants, sync: 'sikdae' }) });
     const r = await res.json();
     if (!res.ok) throw new Error(r.error || `HTTP ${res.status}`);
-    console.log(`사이트(${SITE}) 등록 완료 — 새로 ${r.inserted}곳, 갱신 ${r.updated}곳, 변동 없음 ${r.skipped}곳`);
+    console.log(`사이트(${SITE}) 등록 완료 — 신규 ${r.inserted}곳, 갱신 ${r.updated}곳, 변동 없음 ${r.skipped}곳, 제휴 종료 ${r.closed || 0}곳, 재제휴 ${r.reopened || 0}곳`);
   } catch (e) {
     console.log(`사이트(${SITE})에 바로 넣지는 못했습니다: ${e.message}`);
     console.log('사이트를 켠 뒤 "가져오기"에 위 파일 내용을 붙여넣으면 됩니다.');

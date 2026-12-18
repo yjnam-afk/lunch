@@ -96,6 +96,7 @@ function indexVisits() {
     if (v.visited_on > info.last) info.last = v.visited_on;
   }
 }
+const NEW_DAYS = 14;
 const daysSince = date => Math.round((Date.parse(todayKey()) - Date.parse(date)) / 86400000);
 const agoText = date => { const d = daysSince(date); return d <= 0 ? '오늘' : d === 1 ? '어제' : d < 7 ? `${d}일 전` : `${Math.floor(d / 7)}주 전`; };
 const shortDate = date => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
@@ -167,6 +168,7 @@ function decorate(r) {
   // 이름 앞의 [점심전용] 같은 머리말은 배지로 뺀다
   const head = r.name.match(/^\s*\[([^\]]+)\]\s*/);
   r._badge = head ? head[1] : '';
+  r._new = !!r.added_on && daysSince(r.added_on) < NEW_DAYS; // 새로 들어온 지 2주 안
   r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
 
   let items = [];
@@ -454,6 +456,7 @@ function scoreOf(r, ctx) {
       if (best && visitInfo.size && !ctx.eaten.has(best.key)) { s += 1.2; prio.push(`처음 먹어 보는 ${best.key}`); }
     } else s -= 1 + vi.count * 0.8;
   } else if (vi && vi.count >= 3) { s += 0.4; prio.push(`단골집 · ${vi.count}번 방문`); }
+  if (r._new && !vi) { s += ctx.pref === 'new' ? 1.6 : ctx.pref === 'regular' ? 0.3 : 0.9; prio.push('새로 생긴 곳'); }
 
   if (!r._lunch) s -= 6;         // 카페·편의점은 점심 추천에서 뒤로
   if (r.image) s += 0.25;
@@ -578,6 +581,7 @@ function visibleList() {
     if (state.minRating != null && !((r.review_count ? r.rating_avg : r.nv_score || r.ext_score || 0) >= state.minRating)) return false;
     if (state.fVisit === 'new' && visitInfo.has(r.id)) return false;
     if (state.fVisit === 'been' && !visitInfo.has(r.id)) return false;
+    if (state.fVisit === 'fresh' && !r._new) return false;
     return true;
   });
   const last = v => (v == null ? Infinity : v);
@@ -614,7 +618,7 @@ function render() {
     ? picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
-        <div class="pick-top"><span class="rank">${i + 1}</span>${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
+        <div class="pick-top"><span class="rank">${i + 1}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
         <div class="pick-body">
           <span class="pick-cat">${r._best ? `${r._best.icon} ${esc(r._best.key)} · ` : ''}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
@@ -678,7 +682,7 @@ function renderList() {
         .filter(Boolean).map(m => `<span>${m}</span>`).join('');
       return `
       <article class="card" data-id="${r.id}" tabindex="0" role="button">
-        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._badge ? `<span class="glass badge">${esc(r._badge)}</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass been">✓ ${visitInfo.get(r.id).count}번 · ${agoText(visitInfo.get(r.id).last)}</span>` : ''}</div>
+        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._new || r._badge ? `<span class="badge">${r._new ? '<span class="glass new">NEW</span>' : ''}${r._badge ? `<span class="glass">${esc(r._badge)}</span>` : ''}</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass been">✓ ${visitInfo.get(r.id).count}번 · ${agoText(visitInfo.get(r.id).last)}</span>` : ''}</div>
         <div class="card-body">
           <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
           <div class="rating">${ratingHtml(r)}</div>
@@ -705,7 +709,9 @@ function tagsHtml(r, max = 99) {
 // ══════════ 데이터 ══════════
 async function loadRestaurants() {
   try {
-    state.restaurants = (await api('GET', '/api/restaurants')).map(decorate);
+    const rows = await api('GET', '/api/restaurants');
+    state.closed = new Map(rows.filter(r => r.closed_at).map(r => [r.id, r.name])); // 제휴 종료된 곳은 숨긴다
+    state.restaurants = rows.filter(r => !r.closed_at).map(decorate);
   } catch (e) {
     toast(e.message);
   }
@@ -754,7 +760,7 @@ function renderDetail(reviews) {
     <div class="d-head">
       <div>
         <span class="cat">${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
-        <h2>${esc(r._name)}</h2>
+        <h2>${esc(r._name)}${r._new ? ' <span class="new-tag">NEW</span>' : ''}</h2>
         <div class="rating">${ratingHtml(r)}</div>
       </div>
       <button class="btn small" data-close>닫기</button>
@@ -851,7 +857,7 @@ function renderLog() {
     ${state.visits.length ? `<ul class="log-list">${state.visits.slice(0, 80).map(v => {
       const r = byId(v.restaurant_id);
       return `<li><span class="when">${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]})</span>
-        <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : '(삭제된 음식점)')}</button>
+        <button class="link" data-id="${v.restaurant_id}">${esc(r ? r._name : state.closed && state.closed.has(v.restaurant_id) ? state.closed.get(v.restaurant_id) + ' (제휴 종료)' : '(삭제된 음식점)')}</button>
         <button class="btn small" data-unvisit="${v.restaurant_id}|${v.visited_on}">지우기</button></li>`;
     }).join('')}</ul>` : '<p class="hint">아직 기록이 없습니다. 음식점을 열어 <b>오늘 여기서 먹었어요</b>를 눌러 보세요.</p>'}
     <div class="dlg-actions"><button class="btn small" data-act="rename">닉네임 바꾸기</button></div>
