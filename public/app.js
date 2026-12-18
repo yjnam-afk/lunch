@@ -153,17 +153,17 @@ const PREFS = [['mix', '골고루'], ['regular', '단골 위주'], ['new', '색�
 const DISHES = [
   { key: '국밥', icon: '🍲', re: /국밥|곰탕|설렁탕|갈비탕|해장국|감자탕|뼈해장|뼈전골|순대국|육개장|삼계탕|추어탕|미역국|도가니|내장탕|선지/, attrs: ['국물', '따뜻한', '든든한', '해장', '한식'] },
   { key: '찌개', icon: '🥘', re: /찌개|전골|순두부|부대|청국장|짜글이/, attrs: ['국물', '따뜻한', '한식'] },
-  { key: '칼국수', icon: '🍜', re: /칼국수|수제비|만두국|떡국|(?<!콩|막|비빔|쟁반|쌀)국수/, attrs: ['국물', '따뜻한', '면', '비 오는 날'] },
+  { key: '칼국수', icon: '🍜', re: /칼국수|수제비|만두국|떡국|(?<!콩|막|비빔|쟁반|쌀)국수/, attrs: ['국물', '따뜻한', '면', '비 오는 날', '순한'] },
   { key: '냉면', icon: '🧊', re: /냉면|막국수|밀면|콩국수|메밀|소바|모밀|물회/, attrs: ['시원한', '면'] },
   { key: '짬뽕', icon: '🌶️', re: /짬뽕/, attrs: ['국물', '따뜻한', '매콤한', '면', '해장', '비 오는 날'] },
   { key: '중식', icon: '🥟', re: /짜장|탕수육|마파|볶음밥|중식|딤섬|훠궈|양꼬치/, attrs: ['든든한'] },
   { key: '마라', icon: '🔥', re: /마라(?!\s*(해쉬|클래식|버거|치킨|너겟|맛))(?![^,]*(버거|크리스피|치킨|피자))|마라(탕|샹궈|전골|훠궈)/, attrs: ['매콤한', '국물', '따뜻한'] },
   { key: '돈까스', icon: '🍛', re: /돈까스|돈가스|카츠|까스/, attrs: ['든든한'] },
   { key: '초밥', icon: '🍣', re: /초밥|스시|사시미|회덮밥|카이센|오마카세|참치회/, attrs: ['가벼운', '특별한 날'] },
-  { key: '라멘·우동', icon: '🍥', re: /라멘|우동|라면|츠케멘/, attrs: ['국물', '따뜻한', '면'] },
+  { key: '라멘·우동', icon: '🍥', re: /라멘|우동|라면|츠케멘/, attrs: ['국물', '따뜻한', '면', '순한'] },
   { key: '덮밥', icon: '🍚', re: /덮밥|규동|텐동|카레|커리|오므라이스|오무|솥밥|함박/, attrs: ['든든한', '빠른 식사'] },
   { key: '비빔밥', icon: '🥗', re: /비빔밥|돌솥|쌈밥|보리밥/, attrs: ['가벼운', '한식'] },
-  { key: '쌀국수', icon: '🍲', re: /쌀국수|베트남|팟타이|분짜|태국|똠얌|포메인|포베이/, attrs: ['국물', '따뜻한', '면', '해장', '가벼운'] },
+  { key: '쌀국수', icon: '🍲', re: /쌀국수|베트남|팟타이|분짜|태국|똠얌|포메인|포베이/, attrs: ['국물', '따뜻한', '면', '해장', '가벼운', '순한'] },
   { key: '파스타', icon: '🍝', re: /파스타|피자|리조또|스테이크|브런치|이탈리|비스트로|뇨끼/, attrs: ['특별한 날'] },
   { key: '버거', icon: '🍔', re: /버거|맥도날드|롯데리아|쉐이크쉑|맘스터치|KFC|프랭크/i, attrs: ['빠른 식사', '든든한'] },
   { key: '샐러드', icon: '🥗', re: /샐러드|포케|샐러디|그릭|요거트볼/, attrs: ['가벼운', '시원한'] },
@@ -172,8 +172,8 @@ const DISHES = [
   { key: '치킨', icon: '🍗', re: /치킨|통닭|닭강정/, attrs: ['고기', '든든한'] },
   { key: '매운 볶음', icon: '🌶️', re: /낙지|쭈꾸미|주꾸미|불닭|아구찜|닭발|오징어볶음|매운|떡볶이|닭갈비/, attrs: ['매콤한', '든든한'] },
   { key: '샌드위치', icon: '🥪', re: /샌드위치|토스트|베이글|써브웨이|서브웨이|핫도그|파니니/, attrs: ['빠른 식사', '가벼운'] },
-  { key: '백반', icon: '🍱', re: /백반|정식|정찬|한식뷔페|뷔페|도시락|밥상|집밥|가정식/, attrs: ['든든한', '한식', '가성비'] },
-  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|스프|수프/, attrs: ['따뜻한', '가벼운', '해장'] },
+  { key: '백반', icon: '🍱', re: /백반|정식|정찬|한식뷔페|뷔페|도시락|밥상|집밥|가정식/, attrs: ['든든한', '한식', '가성비', '순한'] },
+  { key: '죽', icon: '🥣', re: /죽(?!순)|본죽|스프|수프/, attrs: ['따뜻한', '가벼운', '해장', '순한'] },
   { key: '전', icon: '🥞', re: /파전|빈대떡|부침|전집|막걸리/, attrs: ['비 오는 날'] },
   { key: '세계 음식', icon: '🌮', re: /타코|부리또|멕시|인도|케밥|쿠바|커리|탄두리/, attrs: ['특별한 날'] },
 ];
@@ -341,12 +341,13 @@ const DAYS = [
 const MOODS = [
   { key: 'hearty', icon: '💪', label: '든든하게', reason: '든든하게', w: { '든든한': 3, '고기': 1.5, '가벼운': -2 } },
   { key: 'light', icon: '🥗', label: '가볍게', reason: '가볍게', w: { '가벼운': 3.2, '든든한': -1.5 } },
-  { key: 'spicy', icon: '🌶️', label: '스트레스! 매콤하게', reason: '스트레스엔 매콤하게', w: { '매콤한': 3.8 } },
-  { key: 'hangover', icon: '🥴', label: '해장·속 편하게', reason: '속 풀리는 메뉴', w: { '해장': 3.5, '국물': 1.5, '매콤한': -1, '특별한 날': -1 } },
+  { key: 'spicy', icon: '🌶️', label: '매콤하게', reason: '매콤하게 푸는 날', w: { '매콤한': 3.8 } },
+  { key: 'soup', icon: '🍲', label: '국물이 당겨', reason: '국물이 당기는 날', w: { '국물': 3.6, '따뜻한': 0.8 } },
+  { key: 'noodle', icon: '🍜', label: '면이 당겨', reason: '면이 당기는 날', w: { '면': 3.8 } },
+  { key: 'hangover', icon: '🥴', label: '해장', reason: '속 풀리는 메뉴', w: { '해장': 3.8, '국물': 1.5, '특별한 날': -1 } },
+  { key: 'mild', icon: '🍵', label: '속 편하게', reason: '속 편한 메뉴', w: { '순한': 3.8, '따뜻한': 0.8, '매콤한': -3.5 } },
   { key: 'treat', icon: '🎉', label: '기분 내고 싶어', reason: '기분 내는 날', w: { '특별한 날': 3.5, '가성비': -1 }, noPrice: true },
   { key: 'busy', icon: '⏰', label: '바빠요', reason: '빨리 먹기 좋음', w: { '빠른 식사': 3.2 }, near: 2.2 },
-  { key: 'save', icon: '💸', label: '아껴야 해요', reason: '부담 없는 가격', w: { '가성비': 2.5, '특별한 날': -2 }, cheap: true },
-  { key: 'any', icon: '🤷', label: '아무거나', reason: '', w: {}, random: 3 },
 ];
 const moodByKey = Object.fromEntries(MOODS.map(m => [m.key, m]));
 
@@ -429,6 +430,8 @@ const COPY_COMBO = {
   'cold+hearty': ['추위엔 역시 밥심이죠', '춥고 배고픈 건 못 참지', '체감 {t}°, 속부터 든든하게 채울 시간', '추울수록 든든하게, 그게 겨울의 법칙', '배가 든든해야 추위도 덜 탄다'],
   'cold+light': ['춥지만 무겁게 먹긴 싫은 날', '따뜻하되 가볍게, 욕심 많은 점심', '몸은 녹이고 속은 편하게', '체감 {t}°, 그래도 과식은 사양'],
   'cold+spicy': ['추위도 스트레스도 맵게 날려 버리기', '체감 {t}°, 매운맛으로 체온 올리기', '콧물 나게 매운 게 당기는 추위', '오늘의 난방은 캡사이신'],
+  'cold+soup': ['체감 {t}°, 국물 말고는 답이 없다', '추운 날 국물은 반칙이지', '얼어붙은 속을 국물로 녹이기'], 'cold+noodle': ['추운 날엔 김 나는 면 한 그릇', '체감 {t}°엔 뜨끈한 국물 면'], 'cold+mild': ['춥고 속도 예민한 날엔 따끈하고 순하게'],
+  'rain+soup': ['빗소리엔 역시 국물', '비 오는 날 국물은 못 참지'], 'rain+noodle': ['비 오는 날은 면 요리가 진리', '빗소리 들으며 후루룩'], 'hot+noodle': ['더운 날엔 시원한 면이 최고', '땀 나는 날의 면치기'],
   'cold+hangover': ['춥고 속 쓰린 날엔 국물이 약', '어제의 나를 뜨끈하게 용서하는 한 끼', '해장도 하고 몸도 녹이고', '체감 {t}°에 숙취까지, 국물이 시급하다'],
   'cold+treat': ['추운 날일수록 맛있는 걸 먹어야죠', '체감 {t}°를 뚫고 갈 만한 한 끼', '추위를 견딘 나에게 주는 상', '이 날씨에 나왔으면 제대로 먹어야지'],
   'cold+busy': ['춥고 바쁜 날, 가까운 데서 뜨끈하게', '멀리 갈 시간도, 추위에 떨 여유도 없다', '후딱 먹고 따뜻한 자리로 복귀'],
@@ -443,6 +446,9 @@ const COPY_COMBO = {
   'hot+busy': ['더운데 줄 서긴 싫은 날', '땀 나기 전에 후딱 먹고 복귀'], 'hot+treat': ['더위에 지친 나에게 주는 보상'], 'hot+save': ['더운 날도 알뜰하게, 시원하게'],
 };
 const COPY_MOOD = {
+  soup: ['국물 없인 밥이 안 넘어가는 날', '숟가락부터 드는 점심', '후루룩 말고 호로록, 국물이 주인공', '뜨끈한 국물 한 모금이 간절한 날', '밥 말아 먹을 국물을 찾아서'],
+  noodle: ['오늘은 밥보다 면', '후루룩 소리 내며 먹고 싶은 날', '면치기 한 번 하고 가야지', '탄수화물은 면으로 채우는 날', '젓가락으로 돌돌 말고 싶은 기분'],
+  mild: ['속이 조용히 쉬고 싶다는 날', '자극 없이 순하게 한 끼', '위에게 휴가를 주는 점심', '맵고 짠 건 내일로 미루기', '부담 없이 술술 넘어가는 한 끼'],
   hearty: ['오후를 버틸 밥심이 필요한 날', '든든해야 일도 되는 법', '오늘은 배부르게 먹어도 되는 날', '점심을 대충 때우면 세 시에 후회한다', '밥심으로 굴러가는 직장인'],
   light: ['속은 가볍게, 오후는 가뿐하게', '졸리지 않을 만큼만 먹고 싶은 날', '식곤증 없는 오후를 위하여', '가볍게 먹고 가볍게 일하기', '오늘은 위에게 휴식을'],
   spicy: ['스트레스는 매운맛으로 태우는 날', '오늘은 땀 좀 흘려야 풀린다', '할 말은 많지만 일단 맵게 먹자', '화나는 일엔 캡사이신이 답', '맵게 먹고 개운하게 잊기'],
@@ -482,9 +488,9 @@ const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMin
 const span = m => (m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : `${m}분`);
 function voucherHtml() {
   const m = nowMin();
-  if (m < OPEN_MIN) return `<span class="vch">🎫 식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
-  if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">🎫 식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
-  return '<span class="vch off">🎫 오늘 식권 시간 끝 <em>11시~3시</em></span>';
+  if (m < OPEN_MIN) return `<span class="vch">식권 11시부터 <em>${span(OPEN_MIN - m)} 뒤</em></span>`;
+  if (m < CLOSE_MIN) return `<span class="vch on${CLOSE_MIN - m <= 30 ? ' soon' : ''}">식권 사용 가능 <em>3시까지 ${span(CLOSE_MIN - m)}</em></span>`;
+  return '<span class="vch off">오늘 식권 시간 끝 <em>11시~3시</em></span>';
 }
 function timeSlot() {
   const m = nowMin();
@@ -834,13 +840,13 @@ function renderHero() {
   if (state.weatherState === 'ok') {
     const w = state.weather;
     const [, desc, icon] = wmo(w.code);
-    const dust = w.pm10 == null ? '' : ` · 미세먼지 ${w.pm10 > 80 ? '나쁨' : w.pm10 > 30 ? '보통' : '좋음'}`;
+    const dust = w.pm10 != null && w.pm10 > 80 ? ' · 미세먼지 나쁨' : ''; // 나쁠 때만 알린다
     weatherText = `<span>${icon} ${Math.round(w.temp)}° ${desc} <em>체감 ${Math.round(w.feels)}°${dust}</em></span>`;
   } else if (state.weatherState === 'noloc') weatherText = '<span>날씨 추천을 받으려면 위치를 설정하세요</span>';
   else if (state.weatherState === 'error') weatherText = '<span>날씨를 불러오지 못했어요 <button class="link" data-act="reload-weather">다시 시도</button></span>';
   else weatherText = '<span>날씨 확인 중…</span>';
-  $('#eyebrow').innerHTML = `<span>${dateText}</span>${weatherText}<span id="vch">${voucherHtml()}</span>
-    <button class="link" data-act="loc">📍 ${state.loc ? esc(state.loc.name) : '위치 설정'}</button>`;
+  $('#eyebrow').innerHTML = `<span>${dateText}</span>${weatherText}
+    <button class="link" data-act="loc">📍 ${state.loc ? esc(state.loc.name) : '위치 설정'}</button><span id="vch">${voucherHtml()}</span>`;
   document.body.dataset.mood = state.cond ? state.cond.mood : '';
 
   const first = (state.picks || [])[0];
