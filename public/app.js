@@ -532,7 +532,7 @@ const COPY_DISH = {
 };
 const COPY_DISH_ANY = [['오늘의 정답은 ', ''], ['고민 끝, ', ''], ['', ' 먹으러 갈 사람?'], ['오늘은 ', ' 어때요?'], ['이럴 땐 역시 ', ''], ['', ', 콜?'],
   ['점심은 ', ', 이의 없죠?'], ['', ' 당기지 않아요?'], ['슬쩍 던져 보는 ', ''], ['', ' 한 표!'], ['만장일치 예감, ', ''], ['오늘의 메뉴 추첨 결과: ', ''],
-  ['', ', 어떠세요 팀장님'], ['가만 보면 답은 늘 ', ''], ['이 조합엔 ', '이 딱'], ['', ' 말고 생각나는 게 없다']];
+  ['', ', 어떠세요 팀장님'], ['가만 보면 답은 늘 ', ''], ['이 조합엔 ', '{이} 딱'], ['오늘 같은 날엔 ', '{이} 정답'], ['', '{을} 이길 메뉴가 없다'], ['', ' 말고 생각나는 게 없다']];
 // 1순위 식당의 실제 정보로 만드는 윗줄
 const COPY_FACT = {
   walk: ['걸어서 {w}분, 고민하는 시간보다 가깝다', '도보 {w}분이면 도착하는 행복', '{w}분만 걸으면 됩니다'],
@@ -588,7 +588,10 @@ function heroCopy(dish, ctx) {
   const raw = pickCopy(pool, 'k');
   const kicker = raw.replace('{t}', w ? Math.round(w.feels) : '');
   const [pre, post] = pickCopy([...((dish && COPY_DISH[dish.key]) || []), ...((dish && COPY_DISH[dish.key]) || []), ...COPY_DISH_ANY], 'd');
-  return { kicker, pre, post, raw };
+  // 조사는 메뉴 이름의 받침에 맞춘다: {이}→이/가, {은}→은/는, {을}→을/를
+  const dk = dish ? dish.key : '', last = dk.charCodeAt(dk.length - 1), batchim = last >= 0xAC00 && last <= 0xD7A3 && (last - 0xAC00) % 28 > 0;
+  const josa = t => t.replace(/\{(이|은|을)\}/g, (_, j) => (batchim ? j : { 이: '가', 은: '는', 을: '를' }[j]));
+  return { kicker, pre: josa(pre), post: josa(post), raw, pair: [pre, post] };
 }
 function rememberCopy(...items) {
   for (const x of items) { const k = JSON.stringify(x); if (!usedCopy.includes(k)) usedCopy.push(k); }
@@ -856,7 +859,7 @@ function renderHero() {
     let wi = 0;
     const words = t => esc(t).split(/(\s+)/).map(x => (x.trim() ? `<span class="w" style="--i:${wi++}">${x}</span>` : x)).join('');
     const kick = words(copy.kicker), pre = words(copy.pre);
-    $('#headline').dataset.copy = JSON.stringify([copy.raw, [copy.pre, copy.post]]);
+    $('#headline').dataset.copy = JSON.stringify([copy.raw, copy.pair]);
     $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark></span>${words(copy.post)}`;
   } else if (first) {
     $('#headline').innerHTML = `<span class="kicker">${esc(pickCopy(COPY_PLAIN, 'k'))}</span>오늘은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
