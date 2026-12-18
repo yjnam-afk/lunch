@@ -1159,7 +1159,7 @@ function renderDetail(reviews) {
       ${row('전화', r.phone ? `<a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '')}
       ${row('메모', esc(r.memo))}
       <dt>지도</dt><dd><a href="${esc(r.nv_link || naverUrl)}" target="_blank" rel="noopener">네이버 지도</a>${r.link ? ` · <a href="${esc(r.link)}" target="_blank" rel="noopener">카카오맵</a>` : ''}</dd>
-      ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} · ` : ''}방문자 리뷰 ${(r.nv_visitors || 0).toLocaleString()} · 블로그 ${(r.nv_blogs || 0).toLocaleString()}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
+      ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} ` : ''}${nvReviewLinks(r)}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
       <div class="sig-box">${r._sig.i ? `<img class="sig-img" src="${esc(thumb(r._sig.i, 'C160x160'))}" data-o="${esc(r._sig.i)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ''}<span class="sig-chip">대표 메뉴</span><strong>${esc(r._sig.n)}</strong>${r._sig.p ? `<b>${won(r._sig.p)}</b>` : ''}</div>
@@ -1217,6 +1217,15 @@ function visitorsHtml() {
       <b>${esc(v.nickname)}</b><span>${shortDate(v.visited_on)} (${week[new Date(v.visited_on + 'T00:00:00').getDay()]}) · ${agoText(v.visited_on)}</span></li>`).join('')}</ul>
     ${list.length > 12 ? `<p class="hint">최근 12개만 보여 줍니다.</p>` : ''}
   </div>`;
+}
+
+// 네이버 방문자 리뷰·블로그 리뷰를 새 창에서 바로 연다 (리뷰 탭으로)
+function nvReviewLinks(r) {
+  const id = (String(r.nv_link).match(/place\/(\d+)/) || [])[1];
+  const link = (tab, label, n) => (id
+    ? `<a class="nv-go" href="https://m.place.naver.com/place/${id}/review/${tab}" target="_blank" rel="noopener">${label} <b>${(n || 0).toLocaleString()}</b><i>↗</i></a>`
+    : `<span class="nv-go">${label} <b>${(n || 0).toLocaleString()}</b></span>`);
+  return `<span class="nv-links">${link('visitor', '방문자 리뷰', r.nv_visitors)}${link('ugc', '블로그 리뷰', r.nv_blogs)}</span>`;
 }
 
 function visitBtnLabel(id, date) {
