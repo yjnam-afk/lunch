@@ -7,6 +7,7 @@
 //   node scripts/sikdae-import.js            전체 (주소·전화·메뉴 포함, 식당당 요청 2회)
 //   node scripts/sikdae-import.js --quick    목록만 (이름·분류·좌표)
 //   node scripts/sikdae-import.js --check    로그인 없이 식권대장 서버 연결만 확인
+//   node scripts/sikdae-import.js --usage    내 남은 금액과 사용 내역(날짜·식당·금액)만 조회 (사이트에는 올리지 않음)
 //
 //   node scripts/sikdae-import.js --save-login   자동 실행용으로 로그인 정보를 이 PC에 암호화 저장
 //   node scripts/sikdae-import.js --auto         저장해 둔 로그인 정보로 묻지 않고 실행 (작업 스케줄러용)
@@ -191,6 +192,51 @@ function toRestaurant(store, detail, menuGroups) {
   };
 }
 
+// ---------- 내 잔액·사용 내역 ----------
+// 조회만 한다. 결과는 화면에 보여 주고 data/sikdae-usage.json 에만 저장하며 사이트로 보내지 않는다.
+const USAGE_FILE = path.join(__dirname, '..', 'data', 'sikdae-usage.json');
+const PAGE_ROW = 50, MAX_PAGES = 40;
+
+async function showUsage() {
+  console.log('남은 금액을 확인하는 중…');
+  const pol = await call('GET', `${API}/account/v6/policy?groupType=MEAL`, { auth: true });
+  if (!pol.ok) throw new Error(`잔액 조회 실패 (HTTP ${pol.status})`);
+  const p = pol.data.policy || {};
+  const policies = [p.dayPolicy, ...(p.longterm || []), ...(p.infinite || []), ...(p.demand || []), ...(p.day || [])].filter(Boolean);
+  const policy = policies.find(x => x.isAvailable) || policies[0] || null;
+  const balance = pol.data.budget >= 0 ? pol.data.budget : (policy ? policy.amount : null);
+
+  const used = [];
+  if (policy) {
+    console.log('사용 내역을 받는 중…');
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const q = new URLSearchParams({ isPolicyInfo: String(page === 1), page: String(page), pageRow: String(PAGE_ROW), policyIdx: String(policy.id), searchType: '' });
+      const h = await call('GET', `${API}/account/v3/policy/history?${q}`, { auth: true });
+      if (!h.ok) throw new Error(`사용 내역 조회 실패 (HTTP ${h.status})`);
+      const rows = h.data.history || [];
+      for (const r of rows) {
+        if (r.type !== 'USED') continue; // 충전·지급 등은 제외
+        used.push({
+          date: new Date(r.useDate).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16),
+          store: String(r.title || '').trim(),
+          price: Math.abs(Number(r.amount) || 0),
+        });
+      }
+      if (rows.length < PAGE_ROW) break;
+      await sleep(DELAY_MS);
+    }
+  }
+
+  const won = n => Number(n).toLocaleString('ko-KR') + '원';
+  console.log('\n남은 금액: ' + (balance == null ? '확인하지 못했습니다' : won(balance)));
+  console.log(`사용 내역: ${used.length}건` + (used.length ? `, 합계 ${won(used.reduce((s, u) => s + u.price, 0))}` : ''));
+  for (const u of used) console.log(`  ${u.date}  ${won(u.price).padStart(9)}  ${u.store}`);
+
+  fs.mkdirSync(path.dirname(USAGE_FILE), { recursive: true });
+  fs.writeFileSync(USAGE_FILE, JSON.stringify({ fetchedAt: new Date().toISOString(), balance, used }, null, 2));
+  console.log('\n저장: ' + USAGE_FILE);
+}
+
 // ---------- 실행 ----------
 async function main() {
   if (args.has('--check')) {
@@ -216,6 +262,8 @@ async function main() {
     console.log('로그인 확인됨. 로그인 정보를 이 PC에 암호화해 저장했습니다: ' + LOGIN_FILE);
     return;
   }
+
+  if (args.has('--usage')) return showUsage();
 
   console.log('제휴 식당 목록을 받는 중…');
   const listRes = await call('GET', `${API}/store/v5`, { auth: true });
