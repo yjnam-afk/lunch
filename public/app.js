@@ -1344,9 +1344,9 @@ function monthInfo(ym) {
   // 식대: 직접 정한 금액이 있으면 그 금액에서 연차만큼 빼고, 없으면 근무일 × 1만원
   // 식권대장으로 로그인했으면 이번 달은 식권대장 숫자가 기준이다: 받은 식대 = 식권대장 잔액 + 이번 달 식권대장 결제 합계
   const sk = LS.get('sikdae', null);
-  const live = ym === today.slice(0, 7) && sk && sk.balance != null && sk.nickname === myName(false);
+  const live = ym === today.slice(0, 7) && sk && sk.balance != null && sikdaeOn();
   const paid = live ? state.visits.reduce((t, v) => t + (v.sikdae && v.visited_on.startsWith(ym) ? v.amount || 0 : 0), 0) : 0;
-  const locked = !!(sk && sk.nickname === myName(false)); // 식권대장으로 로그인했으면 식대를 직접 고치지 않는다
+  const locked = sikdaeOn(); // 식권대장으로 로그인했으면 식대를 직접 고치지 않는다
   const future = ym > today.slice(0, 7);
   const set = live || (locked && future) ? null : state.budgets[ym], base = live ? sk.balance + paid : set != null ? set : (work + leave) * DAILY;
   const budget = Math.max(0, base - leave * DAILY);
@@ -1431,8 +1431,8 @@ function renderLog() {
 }
 // ── 식권대장에서 불러오기 ──
 // 마지막으로 불러온 결과(잔액·사이트에 없는 식당 내역)는 이 기기에만 적어 둔다. 비밀번호는 어디에도 남기지 않는다.
-const sikdaeOn = () => { const sk = LS.get('sikdae', null); return !!(sk && sk.nickname === myName(false)); }; // 식권대장으로 로그인한 상태인지
-const sikdaeLive = () => { const sk = LS.get('sikdae', null); return sikdaeOn() && !!sk.token && !(sk.exp && sk.exp < Date.now()); }; // 로그인이 살아 있는지
+const sikdaeOn = () => !!(LS.get('sikdae', null) && myName(false)); // 식권대장으로 로그인한 상태인지
+const sikdaeLive = () => { const sk = LS.get('sikdae', null); return sikdaeOn() && !!sk.token; }; // 만료 시각은 어림값이라 믿지 않는다: 식권대장이 실제로 거절했을 때만 풀린 것으로 본다 // 로그인이 살아 있는지
 // 로그인해 둔 기기는 사이트를 열 때·다시 볼 때·내 기록을 열 때마다 식권대장 내역을 알아서 새로 받는다 (1분 안에는 다시 받지 않음, 비밀번호 없이)
 let syncing = false;
 async function autoSync() {
@@ -1440,9 +1440,9 @@ async function autoSync() {
   if (syncing || !sikdaeLive() || Date.now() - sk.at < 60000) return;
   syncing = true;
   try {
-    const r = await apiCall('POST', '/api/sikdae/sync', { token: sk.token, guid: sk.guid, nickname: sk.nickname });
+    const r = await apiCall('POST', '/api/sikdae/sync', { token: sk.token, guid: sk.guid, refresh: sk.refresh, nickname: sk.nickname });
     if (r.expired) LS.set('sikdae', { ...sk, token: '' }); // 로그인이 풀렸다 → '다시 로그인' 버튼이 나온다
-    else { LS.set('sikdae', { ...sk, balance: r.balance, at: Date.now() }); await loadVisits(); }
+    else { LS.set('sikdae', { ...sk, ...(r.session || {}), balance: r.balance, at: Date.now() }); await loadVisits(); }
     if ($('#dlgLog').open) renderLog();
   } catch { /* 다음에 다시 시도한다 */ }
   finally { syncing = false; if (syncPending) { syncPending = false; render(); } }
@@ -1458,7 +1458,7 @@ async function logout() {
 }
 function sikdaeNote() {
   const sk = LS.get('sikdae', null);
-  if (!sk || sk.nickname !== myName(false) || sk.balance == null) return '';
+  if (!sk || !sikdaeOn() || sk.balance == null) return '';
   const t = new Date(sk.at);
   return `<p class="wallet-sk">식권대장 실제 잔액 <b>${won(sk.balance)}</b> <span>${t.getMonth() + 1}/${t.getDate()} ${pad2(t.getHours())}:${pad2(t.getMinutes())} 기준</span></p>`;
 }
@@ -1997,7 +1997,15 @@ $('#log').addEventListener('click', async e => {
 if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그인'으로 보여 준다
 { const sk = LS.get('sikdae', null); syncPending = sikdaeLive() && Date.now() - sk.at >= 60000; } // 곧 식권대장 내역을 새로 받을 예정인지
 render();
-loadRestaurants().then(loadVisits).then(autoSync);
+// 예전 방식으로 닉네임만 바꿔서 식권대장 로그인과 닉네임이 어긋난 기기를 바로잡는다: 기록을 새 닉네임으로 옮기고 로그인은 그대로 둔다
+async function healNickname() {
+  const sk = LS.get('sikdae', null), name = myName(false);
+  if (!sk || !name || !sk.nickname || sk.nickname === name) return;
+  try { await apiCall('POST', '/api/nickname', { from: sk.nickname, to: name }); LS.set('sikdae', { ...sk, nickname: name }); }
+  catch (e) { if (!/이미/.test(e.message)) return; LS.set('nickname', sk.nickname); } // 옮길 수 없으면(이미 쓰는 닉네임) 식권대장에 연결된 닉네임으로 되돌린다
+  updateLogBtn();
+}
+loadRestaurants().then(healNickname).then(loadVisits).then(autoSync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
 // '현재 위치'를 쓰는 기기(주로 휴대폰)는 열 때마다 위치를 다시 확인하고, 달라졌으면 추천이 바뀐다.
 // 그 확인이 끝난 뒤에 헤드라인을 띄워야, 먼저 나온 문구가 곧바로 다른 문구로 바뀌는 일이 없다.
