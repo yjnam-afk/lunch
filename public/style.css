@@ -1042,3 +1042,7 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 @media (max-width: 560px) { .d-col.ours { padding: 16px 14px; } }
 /* 평가 남기기: 별점은 왼쪽, 닉네임은 오른쪽 끝 */
 .review-form .line input[name=nickname] { margin-left: auto; }
+/* 모두의 단골집 */
+.mine-head.all { margin-top: 18px; justify-content: flex-start; }
+.mine-sub { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mine > .hint + .mine-head.all { margin-top: 14px; }
