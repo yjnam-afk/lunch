@@ -1080,7 +1080,7 @@ function renderMine() {
   $('#mine').innerHTML = `
     <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
-    <div class="regulars">${shown.map(({ r, v }) =>
+    <div class="regulars my">${shown.map(({ r, v }) =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
 }
 
