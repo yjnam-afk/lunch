@@ -836,18 +836,33 @@ function pickTop(count) {
     }
     if (best) { best._role = role; picks.push(best); kinds.add(kindOf(best)); }
   };
+  // 돌려 가며 추천: 최근 이틀 안에 카드로 보여 준 집과, 최근 사흘 안에 1순위로 내세운 메뉴 종류는 일단 빼고 고른다.
+  // (날씨·요일 점수가 큰 겨울엔 감점만으로는 매번 같은 찌개집이 이겨서, 아예 차례를 넘긴다. 뺄 만큼 뺐는데 남는 집이 없으면 그때만 다시 넣는다)
+  const nowT = Date.now();
+  const seenRest = new Set(LS.get('shown', []).filter(t => nowT - t.t < 48 * 3600000).slice(-20).map(t => t.id));
+  const seenDish = new Set([...new Set(LS.get('shownDish', []).filter(t => nowT - t.t < 72 * 3600000).map(t => t.k).reverse())].slice(0, 3));
+  const fresh = r => !seenRest.has(r.id);
+  const newDish = r => !(r._best && seenDish.has(r._best.key));
+  const takeFresh = (role, value, ok = () => true, anyScore = false) => {
+    const n = picks.length;
+    take(role, value, r => ok(r) && fresh(r), anyScore);
+    if (picks.length === n) take(role, value, ok, anyScore);
+  };
   // 1순위는 헤드라인에 "○○ 어때요"로 나가므로, 그 음식이 정말 주력인 집에서만 고른다 (없으면 전체에서)
   // 기분을 골랐으면 1순위는 반드시 그 기분에 맞는 집이어야 한다 (날씨·요일보다 기분이 먼저)
   const topRole = `${lunchDay().today ? '오늘' : ctx.day.name}의 1순위`;
-  if (ctx.mood) take(topRole, r => r._score + r._fit.mood, r => claimable(r) && r._fit.mood > 0.8, true); // 날씨 때문에 점수가 낮아도 기분이 먼저
+  if (ctx.mood) takeFresh(topRole, r => r._score + r._fit.mood, r => claimable(r) && r._fit.mood > 0.8, true); // 날씨 때문에 점수가 낮아도 기분이 먼저
+  if (!picks.length) take(topRole, r => r._score, r => claimable(r) && fresh(r) && newDish(r));
+  if (!picks.length) take(topRole, r => r._score, r => claimable(r) && newDish(r));
   if (!picks.length) take(topRole, r => r._score, claimable);
   if (!picks.length) take(topRole, r => r._score);
-  if (ctx.phrase !== '오늘 점심은') take('날씨 맞춤', r => r._score + r._fit.weather * 1.5, r => r._fit.weather > 0.8);
-  if (ctx.mood && MOOD_ADVERB[ctx.mood.key]) take('기분 맞춤', r => r._score + r._fit.mood * 1.5, r => r._fit.mood > 0.8);
-  else take(ctx.day.name + ' 테마', r => r._score + r._fit.day * 2, r => r._fit.day > 0.5);
-  take('가깝고 알뜰', r => r._score - (r._walk || 0) * 0.5 - (r.price || 12000) / 2500, r => r._walk != null && r._walk <= 6 && r._inBudget && r.price != null);
-  if (visitInfo.size) take('안 가본 곳', r => r._score + (r._new ? 1.5 : 0), r => !visitInfo.has(r.id));
-  else take('인기 맛집', r => r._score + Math.log10(1 + nvCount(r)) * 1.5, r => nvCount(r) >= 300);
+  if (ctx.phrase !== '오늘 점심은') takeFresh('날씨 맞춤', r => r._score + r._fit.weather * 1.5, r => r._fit.weather > 0.8);
+  if (ctx.mood && MOOD_ADVERB[ctx.mood.key]) takeFresh('기분 맞춤', r => r._score + r._fit.mood * 1.5, r => r._fit.mood > 0.8);
+  else takeFresh(ctx.day.name + ' 테마', r => r._score + r._fit.day * 2, r => r._fit.day > 0.5);
+  takeFresh('가깝고 알뜰', r => r._score - (r._walk || 0) * 0.5 - (r.price || 12000) / 2500, r => r._walk != null && r._walk <= 6 && r._inBudget && r.price != null);
+  if (visitInfo.size) takeFresh('안 가본 곳', r => r._score + (r._new ? 1.5 : 0), r => !visitInfo.has(r.id));
+  else takeFresh('인기 맛집', r => r._score + Math.log10(1 + nvCount(r)) * 1.5, r => nvCount(r) >= 300);
+  for (const r of pool) { if (picks.length >= count) break; if (!picks.includes(r) && !kinds.has(kindOf(r)) && fresh(r) && r._score >= floor) { r._role = '이런 곳도'; picks.push(r); kinds.add(kindOf(r)); } }
   for (const r of pool) { if (picks.length >= count) break; if (!picks.includes(r) && !kinds.has(kindOf(r))) { r._role = '이런 곳도'; picks.push(r); kinds.add(kindOf(r)); } }
   for (const r of pool) { if (picks.length >= count) break; if (!picks.includes(r)) { r._role = '이런 곳도'; picks.push(r); } }
   return picks;
@@ -880,7 +895,7 @@ function rememberShown(picks) {
   const list = LS.get('shown', []).filter(t => now - t.t < 80 * 3600000).slice(-60);
   picks.forEach((r, i) => list.push({ id: r.id, t: now, top: i === 0 ? 1 : 0 }));
   LS.set('shown', list);
-  if (picks[0]._best) LS.set('shownDish', [...LS.get('shownDish', []).filter(t => now - t.t < 30 * 3600000).slice(-12), { k: picks[0]._best.key, t: now }]);
+  if (picks[0]._best) LS.set('shownDish', [...LS.get('shownDish', []).filter(t => now - t.t < 96 * 3600000).slice(-24), { k: picks[0]._best.key, t: now }]);
   const hl = $('#headline');
   if (hl && hl.dataset.copy) rememberCopy(...JSON.parse(hl.dataset.copy));
 }
@@ -1056,7 +1071,7 @@ function render() {
     r._score = s.score; r._reasons = s.reasons; r._best = s.best; r._item = s.item; r._fit = s.fit; r._inBudget = s.inBudget; r._role = '';
   }
   const picks = state.picks = pickTop(5);
-  if (state.loaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) clearTimeout(rememberShown.timer), rememberShown.timer = setTimeout(() => rememberShown(state.picks), 4000); // 잠깐 스쳐 간 화면은 세지 않는다
+  if (state.loaded && ['ok', 'error', 'noloc'].includes(state.weatherState)) clearTimeout(rememberShown.timer), rememberShown.timer = setTimeout(() => rememberShown(state.picks), 1500); // 잠깐 스쳐 간 화면은 세지 않는다
   renderHero();
 
   // 추천 카드
