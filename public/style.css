@@ -1065,3 +1065,12 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
   html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .26); }
   html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .46); }
 }
+
+/* 모바일: 단골집은 한 줄로 두고 옆으로 넘겨 본다 (세로로 길어지지 않게) */
+@media (max-width: 820px) {
+  .regulars { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .regulars::-webkit-scrollbar { display: none; }
+  .regulars .regular { flex: none; white-space: nowrap; }
+  .mine-head.all { margin-top: 12px; }
+  .mine-head { margin-bottom: 8px; }
+}
