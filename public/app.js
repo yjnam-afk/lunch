@@ -216,7 +216,7 @@ const SHARE_ITEM = /[2-9]\s*인|\((중|대|특대|中|大)\)|한\s*마리|반\s*
 // 화면에 보이는 태그 (직접 달 수도 있다)
 const VOCAB = ['국물', '따뜻한', '시원한', '매콤한', '든든한', '가벼운', '면', '고기', '해장', '빠른 식사', '가성비', '특별한 날', '비 오는 날', '혼밥', '여럿이', '단체'];
 const HIDDEN_ATTRS = new Set(['한식']);
-const NOT_MENU = /콜라|사이다|보리차|음료|생수|공기밥|현미밥|변경|추가|환타|스프라이트|탄산|맥주|소주|쿠폰|\d원권|사리$/;
+const NOT_MENU = /콜라|사이다|보리차|음료|생수|공기밥|현미밥|변경|추가|환타|스프라이트|탄산|맥주|소주|쿠폰|\d원권|사리$|^\s*[▼▽■□◆◇★☆※●○=\-~*]|영업시간|단체예약|OPEN\b/; // 메뉴판 구분선·안내 문구도 메뉴가 아니다
 const splitList = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
 
 function decorate(r) {
@@ -229,7 +229,7 @@ function decorate(r) {
   if (/카페|디저트/.test(r.category) && /버거|KFC|맥도날드|롯데리아|버거킹|맘스터치|치킨/i.test(r.name)) r.category = '프랜차이즈';
 
   let items = [];
-  try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p, i: m.i || '' })); } catch { /* 형식 오류 */ }
+  try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p, i: m.i || '', r: !!m.r })); } catch { /* 형식 오류 */ }
   if (!items.length) items = splitList(r.menus).map(n => ({ n, p: null }));
   const food = items.filter(m => !NOT_MENU.test(m.n));
   r._items = food.length ? food : items;
@@ -241,13 +241,24 @@ function decorate(r) {
   for (const m of r._items) {
     m.side = SIDE_ITEM.test(m.n)
       || (p75 >= 9000 && m.p > 0 && m.p <= p75 * 0.5 && !/김밥|샌드위치|토스트|버거|주먹밥|샐러드|컵밥|도시락/.test(m.n));
+    if (m.r && !SIDE_ITEM.test(m.n)) m.side = false; // 가게가 대표로 건 메뉴는 싸다는 이유만으로 곁들임 취급하지 않는다
   }
   const mainItems = r._items.filter(m => !m.side);
   if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => m.side)]; // 식사 메뉴를 앞에
   r._menus = r._items.slice(0, 6).map(m => m.n);
   // 대표 메뉴: 가게 이름에 들어 있는 음식(○○국밥집의 국밥)이 있으면 그것, 없으면 메뉴판 맨 앞의 식사 메뉴
   const nameDish = DISHES.filter(d => d.re.test(r._name));
-  r._sig = (mainItems.length ? mainItems : r._items).find(m => nameDish.some(d => d.re.test(m.n))) || r._items[0] || null;
+  // 1) 가게가 네이버에 '대표'로 건 메뉴 (여럿이면 점심값인 것 먼저) 2) 가게 이름의 음식 3) 점심특선·점심값인 식사 메뉴 4) 메뉴판 맨 앞
+  {
+    const mains = mainItems.length ? mainItems : r._items;
+    const lunchy = m => /점심|런치/.test(m.n) || (m.p > 0 && m.p <= DAILY * 1.5);
+    const repr = mains.filter(m => m.r);
+    r._sig = repr.find(lunchy) || repr[0]
+      || mains.find(m => nameDish.some(d => d.re.test(m.n)))
+      || mains.find(m => /점심|런치/.test(m.n)) || (mains[0] && mains[0].p > DAILY * 2 && mains.find(lunchy))
+      || r._items[0] || null;
+    r._sigRepr = !!(r._sig && r._sig.r);
+  }
   const dishSrc = mainItems.length ? mainItems : r._items;
   const text = `${r._name} ${dishSrc.map(m => m.n).join(' ')} ${r.category}`;
   r._dishes = DISHES.filter(d => d.re.test(r._name) || d.re.test(r.category) || dishSrc.some(m => dishHit(d, m.n)));

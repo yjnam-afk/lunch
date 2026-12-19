@@ -6,6 +6,7 @@
 //   node scripts/enrich-naver.js --all     전부 다시
 //   node scripts/enrich-naver.js --retry   지난번에 못 찾은 곳 다시
 //   node scripts/enrich-naver.js --limit 10
+//   node scripts/enrich-naver.js --menus   이미 연결된 곳의 메뉴만 다시 읽기 (네이버 '대표' 메뉴 표시 포함, 검색은 하지 않음)
 //   node scripts/enrich-naver.js --cached  네이버에 새로 묻지 않고, 이미 찾아 둔 결과만 사이트에 반영
 //
 // 공식 공개 API가 아니라 네이버 지도 웹페이지가 쓰는 검색 화면을 읽습니다. 천천히(요청 간 3.5초) 조회합니다.
@@ -22,6 +23,7 @@ const argv = process.argv.slice(2);
 const ALL = argv.includes('--all');
 const RETRY = argv.includes('--retry');
 const CACHED = argv.includes('--cached');
+const MENUS = argv.includes('--menus');
 const LIMIT = argv.includes('--limit') ? Number(argv[argv.indexOf('--limit') + 1]) : Infinity;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -135,7 +137,7 @@ async function naverDetail(id) {
   const reprImg = menu.filter(m => !m.top && m.i).map(m => m.i);
   const photos = [...new Set([...reprImg, ...tops.filter(x => rank(x) <= 2).sort((a, b) => rank(a) - rank(b)).map(x => x.originalUrl),
     ...menu.filter(m => m.i).slice(0, 2).map(m => m.i), ...tops.filter(x => rank(x) > 2).sort((a, b) => rank(a) - rank(b)).map(x => x.originalUrl)])].slice(0, 8);
-  return { v: 2, menu: menu.map(({ n, p, i }) => (i ? { n, p, i } : { n, p })), photos, phone: base.virtualPhone || base.phone || '' };
+  return { v: 2, menu: menu.map(({ n, p, i, top }) => ({ n, p, ...(i ? { i } : {}), ...(top === 0 ? { r: 1 } : {}) })), photos, phone: base.virtualPhone || base.phone || '' };
 }
 
 // 사이트에 보낼 값: 리뷰 정보 + (네이버에 있으면) 메뉴·가격·사진
@@ -154,9 +156,44 @@ function buildUpdate(r, entry) {
   return out;
 }
 
+// 이미 네이버에 연결된 곳(nv_link)의 메뉴만 다시 읽어 메뉴판을 갱신한다. 다른 정보는 건드리지 않는다.
+async function refreshMenus(all) {
+  const targets = all.filter(r => !r.closed_at && /place\/\d+/.test(r.nv_link || '')).slice(0, LIMIT);
+  console.log(`메뉴 다시 읽기: ${targets.length}곳`);
+  const stat = { ok: 0, repr: 0, empty: 0, failed: 0 };
+  let pending = [], blocked = 0, streak = 0;
+  const flush = async () => {
+    if (!pending.length) return;
+    const res = await fetch(`${SITE}/api/import`, { method: 'POST', headers: siteHeaders(), body: JSON.stringify({ items: pending }) });
+    if (!res.ok) throw new Error(`사이트 저장 실패 HTTP ${res.status}`);
+    pending = [];
+  };
+  for (let i = 0; i < targets.length; i++) {
+    const r = targets[i];
+    try {
+      const d = await naverDetail(r.nv_link.match(/place\/(\d+)/)[1]);
+      await sleep(DELAY_MS);
+      streak = 0;
+      if (d.menu.length) {
+        stat.ok++; if (d.menu.some(m => m.r)) stat.repr++;
+        pending.push({ name: r.name, menu_json: d.menu, menus: d.menu.slice(0, 8).map(x => x.n.replace(/,/g, ' ')) });
+      } else stat.empty++;
+    } catch (e) {
+      stat.failed++;
+      if (/429/.test(e.message) && ++blocked >= 2) { console.log('네이버가 조회를 잠시 막았습니다(HTTP 429). 여기까지 저장하고 멈춥니다.'); break; }
+      if (/429/.test(e.message)) { await sleep(90000); i--; stat.failed--; continue; }
+      if (++streak >= 6) { console.log(`연속 ${streak}회 실패(${e.message}) — 중단합니다.`); break; }
+      await sleep(5000);
+    }
+    if ((i + 1) % 20 === 0 || i === targets.length - 1) { await flush(); console.log(`${i + 1}/${targets.length}  메뉴 ${stat.ok} (대표 표시 있음 ${stat.repr})  메뉴 없음 ${stat.empty}  오류 ${stat.failed}`); }
+  }
+  await flush();
+}
+
 async function main() {
   const all = await (await fetch(`${SITE}/api/restaurants`, { headers: siteHeaders() })).json();
   if (!Array.isArray(all)) throw new Error(`사이트(${SITE})에서 음식점 목록을 읽지 못했습니다.`);
+  if (MENUS) return refreshMenus(all);
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch { /* 처음 실행 */ }
   const done = r => r.nv_link && cache[r.name] && cache[r.name].detail && cache[r.name].detail.v === 2;
