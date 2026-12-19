@@ -929,6 +929,18 @@ setTimeout(() => { if (!heroReady) { heroReady = true; if (state.loaded) { intro
 
 // 글꼴은 글자 묶음별로 필요할 때 내려받는다. 새 헤드라인의 글자가 아직 안 왔으면 기본 글꼴(폭이 다름)로 먼저 그려져
 // 줄바꿈 위치가 달랐다가 돌아온다. 그 글자들의 글꼴이 올 때까지(최대 0.8초) 헤드라인을 감춰 두었다가 한 번에 보여 준다.
+// 헤드라인 줄바꿈: 앞 구절과 '메뉴 + 뒷말'을 각각 한 덩어리로 묶어, 두 줄이 될 때는 그 사이에서만 줄이 바뀌게 한다.
+// 덩어리로 묶었더니 오히려 줄이 늘어나는(한 덩어리가 한 줄보다 긴) 문구는 묶지 않고 그대로 흘린다.
+function fitHeadline() {
+  const el = $('#headline');
+  if (!el.querySelector('.hseg')) return;
+  el.classList.remove('segs');
+  const plain = el.offsetHeight;
+  el.classList.add('segs');
+  if (el.offsetHeight > plain + 2) el.classList.remove('segs');
+}
+window.addEventListener('resize', () => fitHeadline());
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitHeadline());
 function holdForFont(el) {
   if (!document.fonts || !document.fonts.load || !document.fonts.check) return;
   const text = el.textContent, spec = '850 36px "Pretendard Variable"';
@@ -938,7 +950,7 @@ function holdForFont(el) {
   try { ready = document.fonts.check(spec, text); } catch { ready = true; }
   if (ready) return;
   el.style.visibility = 'hidden';
-  const show = () => { if (el.dataset.ft === text && el.style.visibility) { el.style.visibility = ''; intro(); } };
+  const show = () => { if (el.dataset.ft === text && el.style.visibility) { fitHeadline(); el.style.visibility = ''; intro(); } };
   Promise.race([document.fonts.load(spec, text), new Promise(r => setTimeout(r, 800))]).then(show, show);
 }
 
@@ -971,11 +983,12 @@ function renderHero() {
     heroKept = { key: copyKey, copy };
     let wi = 0;
     const words = t => esc(t).split(/(\s+)/).map(x => (x.trim() ? `<span class="w" style="--i:${wi++}">${x}</span>` : x)).join('');
-    const kick = words(copy.kicker), pre = words(copy.pre);
+    const kick = words(copy.kicker), pre = words(copy.pre.trim());
     $('#headline').dataset.copy = JSON.stringify([copy.raw, copy.pair]);
     // 메뉴 이름 바로 뒤에 붙는 글자(조사·쉼표: '찌개가', '국밥,')는 메뉴와 한 덩어리로 묶어 그 사이에서 줄이 바뀌지 않게 한다
     const stuck = copy.post.match(/^\S*/)[0], rest = copy.post.slice(stuck.length);
-    $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre}<span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark>${esc(stuck)}</span>${words(rest)}`;
+    $('#headline').innerHTML = `<span class="kicker">${kick}</span>${pre ? `<span class="hseg">${pre}</span> ` : ''}<span class="hseg"><span class="hd w" style="--i:${wi++}"><button type="button" class="emo" data-act="emo" aria-label="다른 추천 보기">${topDish.icon}</button><mark>${esc(topDish.key)}</mark>${esc(stuck)}</span>${words(rest)}</span>`;
+    fitHeadline();
     holdForFont($('#headline'));
   } else if (first) {
     $('#headline').innerHTML = `<span class="kicker">${esc(ld.today ? pickCopy(COPY_PLAIN, 'k') : pickCopy(COPY_PLAIN, 'k').replace(/오늘/g, ctx.day.name))}</span>${ld.today ? '오늘' : ctx.day.name}은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;

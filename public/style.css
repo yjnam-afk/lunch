@@ -1050,3 +1050,18 @@ a.nv-go:hover { transform: translateY(-1px); background: color-mix(in srgb, var(
 .regulars.my .regular b { background: var(--accent-soft); color: var(--accent); }
 .regulars:not(.my) .regular { background: var(--card-2); box-shadow: none; }
 .regulars:not(.my) .regular b { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--ink); }
+/* 헤드라인: 앞 구절 / 메뉴+뒷말 두 덩어리 사이에서만 줄바꿈 */
+.headline.segs .hseg { display: inline-block; max-width: 100%; vertical-align: top; }
+
+/* 기본 화면(페이지 전체) 스크롤바도 팝업과 같은 모양으로.
+   페이지 스크롤바는 일부 브라우저에서 색 변수(var)를 읽지 못해 기본 모양으로 돌아가므로 색을 직접 적는다. */
+html::-webkit-scrollbar, body::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
+html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background-color: rgba(14, 15, 18, .22); border: 3px solid transparent; background-clip: padding-box; border-radius: 999px; }
+html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background-color: rgba(14, 15, 18, .42); }
+html::-webkit-scrollbar-thumb:active, body::-webkit-scrollbar-thumb:active { background-color: #ff4f1a; }
+html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: transparent; }
+@media (prefers-color-scheme: dark) {
+  html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .26); }
+  html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .46); }
+}
