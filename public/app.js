@@ -1453,7 +1453,11 @@ async function autoSync() {
   try {
     const r = await apiCall('POST', '/api/sikdae/sync', { token: sk.token, guid: sk.guid, refresh: sk.refresh, nickname: sk.nickname });
     if (r.expired) LS.set('sikdae', { ...sk, token: '' }); // 로그인이 풀렸다 → '다시 로그인' 버튼이 나온다
-    else { LS.set('sikdae', { ...sk, ...(r.session || {}), balance: r.balance, at: Date.now() }); await loadVisits(); }
+    else {
+      if (r.nickname && r.nickname !== myName(false)) LS.set('nickname', r.nickname); // 다른 기기에서 닉네임을 바꿨으면 이 기기도 따라간다
+      LS.set('sikdae', { ...sk, ...(r.session || {}), nickname: r.nickname || sk.nickname, balance: r.balance, at: Date.now() });
+      await loadVisits(); updateLogBtn();
+    }
     if ($('#dlgLog').open) renderLog();
   } catch { /* 다음에 다시 시도한다 */ }
   finally { syncing = false; if (syncPending) { syncPending = false; render(); } }
@@ -1991,6 +1995,7 @@ $('#log').addEventListener('click', async e => {
       const name = (prompt('사용할 닉네임을 입력해 주세요.', myName(false)) || '').trim().slice(0, 20);
       const old = myName(false);
       if (!name || name === old) return;
+      while (syncing) await new Promise(r => setTimeout(r, 200)); // 동기화가 옛 닉네임으로 쓰는 도중에 바꾸지 않는다
       const res = await api('POST', '/api/nickname', { from: old, to: name }); // 기존 방문·평가·연차 표시까지 새 닉네임으로 옮긴다
       LS.set('nickname', name);
       const sk = LS.get('sikdae', null); if (sk && sk.nickname === old) LS.set('sikdae', { ...sk, nickname: name });
