@@ -1476,6 +1476,9 @@ async function autoSync() {
   syncing = true;
   try {
     const r = await apiCall('POST', '/api/sikdae/sync', { token: sk.token, guid: sk.guid, refresh: sk.refresh, nickname: sk.nickname });
+    // 응답을 기다리는 사이에 로그아웃했거나 다른 계정으로 바뀌었으면, 받아 온 결과로 로그인을 되살리지 않는다
+    const now = LS.get('sikdae', null);
+    if (!now || now.token !== sk.token || !myName(false)) return;
     if (r.expired) LS.set('sikdae', { ...sk, token: '' }); // 로그인이 풀렸다 → '다시 로그인' 버튼이 나온다
     else {
       if (r.nickname && r.nickname !== myName(false)) LS.set('nickname', r.nickname); // 다른 기기에서 닉네임을 바꿨으면 이 기기도 따라간다
@@ -1491,8 +1494,11 @@ async function logout() {
   if (!confirm('로그아웃할까요? 기록은 지워지지 않고, 다시 로그인하면 그대로 보입니다.')) return;
   LS.set('nickname', '');
   LS.set('sikdae', null);
+  LS.set('logBtn', null);
   if ($('#dlgLog').open) $('#dlgLog').close();
   await loadVisits();
+  updateLogBtn();
+  render();
   toast('로그아웃했습니다.');
 }
 function sikdaeNote() {
