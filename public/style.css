@@ -1174,10 +1174,4 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 .go-box .btn { flex: none; }
 .glass.go { background: var(--accent); color: var(--accent-ink); }
 .card-photo .glass.go.at { position: absolute; left: 10px; bottom: 10px; }
-.mine-head.all.go { margin-top: 0; }
-.mine-head.after { margin-top: 18px; }
-.regulars.going .regular { background: var(--card); box-shadow: 0 0 0 1px var(--line); }
-.regulars.going .regular.mine { box-shadow: 0 0 0 1.5px var(--accent); }
-.regulars.going .regular b { background: var(--accent-soft); color: var(--accent); }
-@media (max-width: 820px) { .mine-head.after { margin-top: 12px; } }
 #toast { word-break: keep-all; text-wrap: balance; }

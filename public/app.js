@@ -1167,23 +1167,15 @@ function renderMine() {
     <div class="mine-head all"><h3>모두의 단골집</h3><span class="mine-sub">우리가 가장 많이 간 곳</span></div>
     <div class="regulars">${allShown.map(r =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
-  // 오늘 여기 가요: 가기로 한 사람이 많은 순서로 5곳
-  const me = myName(false);
-  const going = [...plans].map(([id, who]) => ({ r: byId(id), who })).filter(x => x.r)
-    .sort((a, b) => b.who.length - a.who.length || (b.who.includes(me) ? 1 : 0) - (a.who.includes(me) ? 1 : 0)).slice(0, MINE_TOP);
-  const goingHtml = going.length ? `
-    <div class="mine-head all go"><h3>${dayWord()} 여기 가요</h3><span class="mine-sub">같이 갈 곳을 눌러 보세요</span></div>
-    <div class="regulars going">${going.map(({ r, who }) =>
-      `<button type="button" class="regular${who.includes(me) ? ' mine' : ''}" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${esc(who.slice(0, 2).join(', '))}${who.length > 2 ? ` 외 ${who.length - 2}명` : ''}</small><b>🙋 ${who.length}</b></button>`).join('')}</div>` : '';
   if (!ranked.length) {
-    $('#mine').innerHTML = goingHtml + '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
+    $('#mine').innerHTML = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
     return;
   }
   // 단골집: 두 번 이상 간 곳만(없으면 가 본 곳), 많이 간 순서로 5곳. 나머지는 '더 보기'를 눌러야 펼친다.
   const twice = ranked.filter(x => x.v.count >= 2), often = twice.length ? twice : ranked;
   const shown = often.slice(0, MINE_TOP); // 딱 5곳만. 전체는 '내 기록'에서 본다
-  $('#mine').innerHTML = `${goingHtml}
-    <div class="mine-head${goingHtml ? ' after' : ''}"><h3>${esc(myName(false))}님의 단골집</h3>
+  $('#mine').innerHTML = `
+    <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
     <div class="regulars my">${shown.map(({ r, v }) =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
