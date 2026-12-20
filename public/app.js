@@ -141,6 +141,58 @@ function myName(ask) {
   }
   return name;
 }
+// ══════════ "나 여기 갈래요": 그날 점심에 어디로 갈지 미리 알린다 ══════════
+const plans = new Map(); // 음식점 id → 가기로 한 사람들
+let planDay = '';
+function setPlans(rows, day) {
+  plans.clear(); planDay = day;
+  for (const p of rows || []) { if (!plans.has(p.restaurant_id)) plans.set(p.restaurant_id, []); plans.get(p.restaurant_id).push(p.nickname); }
+}
+const planSig = () => planDay + JSON.stringify([...plans]);
+async function loadPlans(quiet) {
+  const day = lunchDay().key, before = planSig();
+  try { setPlans(await apiCall('GET', '/api/plans?day=' + day), day); } catch (e) { if (!quiet) toast(e.message); return; }
+  if (planSig() !== before && state.loaded) { renderMine(); renderList(); refreshGo(); markPicks(); }
+}
+const goers = id => plans.get(id) || [];
+const dayWord = () => (lunchDay().today ? '오늘' : state.ctx ? state.ctx.day.name : '다음 근무일');
+// 추천 카드를 다시 뽑지 않고 '갈래요' 딱지만 고친다
+function markPicks() {
+  for (const el of document.querySelectorAll('#picks .pick')) {
+    const n = goers(Number(el.dataset.id)).length, top = el.querySelector('.pick-top');
+    let b = el.querySelector('.glass.go');
+    if (!n) { if (b) b.remove(); continue; }
+    if (!b && top) { b = document.createElement('span'); b.className = 'glass go'; top.appendChild(b); }
+    if (b) b.textContent = `🙋 ${n}명`;
+  }
+}
+function goBoxHtml(r) {
+  const who = goers(r.id), me = myName(false), mine = !!me && who.includes(me);
+  const others = who.filter(n => n !== me);
+  const people = who.length
+    ? `<span class="go-who">${[...(mine ? [me] : []), ...others].slice(0, 6).map(n => `<i class="${n === me ? 'me' : ''}">${esc(n)}</i>`).join('')}${who.length > 6 ? `<i class="more">+${who.length - 6}</i>` : ''}</span>`
+    : '';
+  return `<div class="go-box${mine ? ' on' : ''}" id="goBox">
+    <div class="go-text"><b>${mine ? `${dayWord()} 점심, 여기로 갑니다` : who.length ? `${dayWord()} 점심, ${who.length}명이 여기로 가요` : `${dayWord()} 점심, 여기로 갈까요?`}</b>${people}</div>
+    <button type="button" class="btn ${mine ? '' : 'primary'}" data-act="go" data-id="${r.id}">${mine ? '안 갈래요' : who.length ? '🙋 나도 갈래요' : '🙋 나 여기 갈래요'}</button>
+  </div>`;
+}
+function refreshGo() {
+  const box = document.getElementById('goBox'), r = state.detailId && byId(state.detailId);
+  if (box && r) box.outerHTML = goBoxHtml(r);
+}
+async function toggleGo(id) {
+  const me = myName(false);
+  if (!me) { toast('로그인하면 어디로 갈지 알릴 수 있어요'); $('#btnLog').click(); return; }
+  const r = byId(id), day = lunchDay().key, mine = goers(id).includes(me);
+  try {
+    setPlans(await api(mine ? 'DELETE' : 'POST', '/api/plans', { nickname: me, day, restaurant_id: id }), day);
+    toast(mine ? '가기로 한 것을 취소했어요' : `${dayWord()} 점심은 ${r ? r._name : '여기'}로!`);
+  } catch (e) { toast(e.message); }
+  renderMine(); renderList(); refreshGo(); markPicks();
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-act="go"]'); if (b) toggleGo(Number(b.dataset.id)); });
+
 async function loadVisits() {
   const name = myName(false);
   try {
@@ -1086,7 +1138,7 @@ function render() {
     ? picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
-        <div class="pick-top"><span class="rank">${i + 1}</span><span class="role">${esc(r._role || '')}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
+        <div class="pick-top"><span class="rank">${i + 1}</span><span class="role">${esc(r._role || '')}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}${goers(r.id).length ? `<span class="glass go">🙋 ${goers(r.id).length}명</span>` : ''}</div>
         <div class="pick-body">
           <span class="pick-cat">${claimable(r) ? `${r._best.icon} ${esc(r._best.key)} · ` : `${catIcon(r.category)} `}${esc(r.category)}${r._badge ? ' · ' + esc(r._badge) : ''}</span>
           <span class="pick-name">${esc(r._name)}</span>
@@ -1115,15 +1167,23 @@ function renderMine() {
     <div class="mine-head all"><h3>모두의 단골집</h3><span class="mine-sub">우리가 가장 많이 간 곳</span></div>
     <div class="regulars">${allShown.map(r =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
+  // 오늘 여기 가요: 가기로 한 사람이 많은 순서로 5곳
+  const me = myName(false);
+  const going = [...plans].map(([id, who]) => ({ r: byId(id), who })).filter(x => x.r)
+    .sort((a, b) => b.who.length - a.who.length || (b.who.includes(me) ? 1 : 0) - (a.who.includes(me) ? 1 : 0)).slice(0, MINE_TOP);
+  const goingHtml = going.length ? `
+    <div class="mine-head all go"><h3>${dayWord()} 여기 가요</h3><span class="mine-sub">같이 갈 곳을 눌러 보세요</span></div>
+    <div class="regulars going">${going.map(({ r, who }) =>
+      `<button type="button" class="regular${who.includes(me) ? ' mine' : ''}" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${esc(who.slice(0, 2).join(', '))}${who.length > 2 ? ` 외 ${who.length - 2}명` : ''}</small><b>🙋 ${who.length}</b></button>`).join('')}</div>` : '';
   if (!ranked.length) {
-    $('#mine').innerHTML = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
+    $('#mine').innerHTML = goingHtml + '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
     return;
   }
   // 단골집: 두 번 이상 간 곳만(없으면 가 본 곳), 많이 간 순서로 5곳. 나머지는 '더 보기'를 눌러야 펼친다.
   const twice = ranked.filter(x => x.v.count >= 2), often = twice.length ? twice : ranked;
   const shown = often.slice(0, MINE_TOP); // 딱 5곳만. 전체는 '내 기록'에서 본다
-  $('#mine').innerHTML = `
-    <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
+  $('#mine').innerHTML = `${goingHtml}
+    <div class="mine-head${goingHtml ? ' after' : ''}"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
     <div class="regulars my">${shown.map(({ r, v }) =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
@@ -1163,7 +1223,7 @@ function renderList() {
         .filter(Boolean).map(m => `<span>${m}</span>`).join('');
       return `
       <article class="card" data-id="${r.id}" tabindex="0" role="button">
-        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._new || r._badge ? `<span class="badge">${r._new ? '<span class="glass new">NEW</span>' : ''}${r._badge ? `<span class="glass">${esc(r._badge)}</span>` : ''}</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass been">✓ ${visitInfo.get(r.id).count}번 · ${agoText(visitInfo.get(r.id).last)}</span>` : ''}</div>
+        <div class="card-photo">${photoHtml(r, 'C480x360')}${r._new || r._badge ? `<span class="badge">${r._new ? '<span class="glass new">NEW</span>' : ''}${r._badge ? `<span class="glass">${esc(r._badge)}</span>` : ''}</span>` : ''}${goers(r.id).length ? `<span class="glass go at">🙋 ${goers(r.id).length}명 가요</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass been">✓ ${visitInfo.get(r.id).count}번 · ${agoText(visitInfo.get(r.id).last)}</span>` : ''}</div>
         <div class="card-body">
           <div class="card-title"><h3>${esc(r._name)}</h3><span class="cat">${esc(r.category)}</span></div>
           <div class="rating">${ratingHtml(r)}</div>
@@ -1272,6 +1332,7 @@ function renderDetail(reviews) {
     </div>
     </div><div class="d-col ours">
     <div class="ours-head"><span class="ours-chip">💬 우리 이야기</span><span class="ours-sub">우리가 남긴 평가와 방문 기록</span></div>
+    ${goBoxHtml(r)}
     ${visitBoxHtml(r)}
     <div class="d-section">
       <h3>${editing ? '내 평가 수정' : '평가 남기기'}</h3>
@@ -2078,8 +2139,9 @@ async function healNickname() {
   catch (e) { if (!/이미/.test(e.message)) return; LS.set('nickname', sk.nickname); } // 옮길 수 없으면(이미 쓰는 닉네임) 식권대장에 연결된 닉네임으로 되돌린다
   updateLogBtn();
 }
-loadRestaurants().then(healNickname).then(loadVisits).then(autoSync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
+loadRestaurants().then(healNickname).then(() => { loadPlans(true); return loadVisits(); }).then(autoSync);
+setInterval(() => { if (!document.hidden && state.loaded) loadPlans(true); }, 60000); // 다른 사람이 '갈래요'를 누르면 1분 안에 보인다
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) { autoSync(); loadPlans(true); } }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
 // '현재 위치'를 쓰는 기기(주로 휴대폰)는 열 때마다 위치를 다시 확인하고, 달라졌으면 추천이 바뀐다.
 // 그 확인이 끝난 뒤에 헤드라인을 띄워야, 먼저 나온 문구가 곧바로 다른 문구로 바뀌는 일이 없다.
 geoPending = !state.loc || (state.loc.source === 'geo' && !state.loc.fixed);
