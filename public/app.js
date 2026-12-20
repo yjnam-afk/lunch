@@ -25,6 +25,7 @@ function toast(msg) {
   toastEl.classList.toggle('ok', /했습니다|됐습니다|되었습니다|지웠습니다|저장|등록/.test(msg) && !/못|실패|필요/.test(msg));
   try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ }
   toastEl.showPopover(); // 다시 열어 대화상자 위로 올린다
+  if (/평가를 (등록|수정)|결제 내역 \d+건을 가져왔|닉네임을 '/.test(msg) && typeof rain === 'function') rain(['🎉', '✨', '🍚', '🍜', '🥘', '🍣', '😋']);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ } }, 2600);
 }
@@ -2133,6 +2134,53 @@ document.addEventListener('pointerdown', e => {
   b.appendChild(r);
   r.addEventListener('animationend', () => r.remove());
 });
+
+// 누른 자리에서 색색 방울이 톡 튀고, 누른 것은 젤리처럼 한 번 출렁인다 (모든 버튼·칩·카드 공통)
+const CANDY = ['#ff4f1a', '#ffb400', '#2ecc71', '#4d8dff', '#ff5fa2'];
+function sparks(x, y, n = 7) {
+  if (calm) return;
+  const ring = document.createElement('span');
+  ring.className = 'spark ring'; ring.style.left = x + 'px'; ring.style.top = y + 'px';
+  document.body.appendChild(ring); ring.addEventListener('animationend', () => ring.remove());
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span');
+    s.className = 'spark'; s.style.left = x + 'px'; s.style.top = y + 'px'; s.style.background = CANDY[i % CANDY.length];
+    document.body.appendChild(s);
+    const ang = (Math.PI * 2 * i) / n + Math.random() * 0.6, dist = 26 + Math.random() * 30;
+    s.animate([
+      { transform: 'scale(.4)', opacity: 1 },
+      { transform: `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist}px) scale(1)`, opacity: 1, offset: .55 },
+      { transform: `translate(${Math.cos(ang) * dist * 1.25}px, ${Math.sin(ang) * dist * 1.25 + 14}px) scale(.2)`, opacity: 0 },
+    ], { duration: 480 + Math.random() * 160, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => s.remove();
+  }
+}
+const TAPPABLE = '.btn, .chip, .mood, .seg button, .regular, .to-top, .nv-go, .went-more, #btnLog, .dlg-x button, button.cal-d, .log-stats button, [data-star], .link';
+document.addEventListener('pointerdown', e => {
+  if (calm) return;
+  const t = e.target.closest(TAPPABLE), big = e.target.closest('.pick, .card');
+  if (!t && !big) return;
+  sparks(e.clientX, e.clientY, t ? 7 : 5);
+}, { passive: true });
+document.addEventListener('click', e => {
+  if (calm) return;
+  const t = e.target.closest(TAPPABLE);
+  if (!t || !t.isConnected) return;
+  t.classList.remove('jelly'); void t.offsetWidth; t.classList.add('jelly');
+  t.addEventListener('animationend', () => t.classList.remove('jelly'), { once: true });
+});
+// 축하할 일(평가 등록·로그인 성공 등)엔 음식이 위에서 쏟아진다
+function rain(emojis, count = 16) {
+  if (calm) return;
+  for (let i = 0; i < count; i++) {
+    const s = document.createElement('span');
+    s.className = 'emo-drop'; s.textContent = emojis[i % emojis.length];
+    s.style.left = Math.random() * 100 + 'vw';
+    document.body.appendChild(s);
+    const h = innerHeight + 80, spin = Math.random() * 360 - 180;
+    s.animate([{ transform: 'translateY(0) rotate(0deg)' }, { transform: `translateY(${h}px) rotate(${spin}deg)` }],
+      { duration: 1100 + Math.random() * 900, delay: Math.random() * 350, easing: 'cubic-bezier(.3,.1,.6,1)' }).onfinish = () => s.remove();
+  }
+}
 
 // 기분을 고르면 그 이모지가 튄다 / 방문 체크·평가 등록은 축하 / 주사위는 음식이 쏟아진다
 document.addEventListener('click', e => {
