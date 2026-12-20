@@ -1150,3 +1150,26 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 #btnLog:active { transform: scale(.93); }
 .to-top { animation: pick-on .45s var(--spring); }
 .emo-drop { position: fixed; z-index: 205; top: -40px; font-size: 26px; pointer-events: none; will-change: transform; }
+
+/* ── 목록 필터: 드롭다운(조건) / 음식 종류 / 태그를 서로 다른 모양으로 ── */
+.pickers { background: var(--card); border-radius: 18px; box-shadow: var(--shadow); padding: 4px 16px; }
+.picker { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; }
+.picker + .picker { border-top: 1px solid var(--line); }
+.picker-label { flex: none; width: 62px; padding-top: 6px; font-size: 13px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.picker .chips { flex: 1; min-width: 0; }
+/* 종류: 네모난 칩 + 가게 수 */
+#catChips .chip { border-radius: 10px; background: var(--card-2); box-shadow: none; font-weight: 750; }
+#catChips .chip[data-n]::after { content: attr(data-n); margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--muted); }
+#catChips .chip.on { background: var(--ink); color: var(--bg); }
+#catChips .chip.on[data-n]::after { color: inherit; opacity: .65; }
+/* 태그: 테두리 없는 가벼운 글자 칩 */
+#tagChips { gap: 2px 2px; }
+#tagChips .chip { background: transparent; box-shadow: none; padding: 6px 9px; font-weight: 600; color: var(--muted); }
+#tagChips .chip:hover { background: var(--card-2); color: var(--ink); }
+#tagChips .chip.on { background: var(--accent-soft); color: var(--accent); }
+@media (max-width: 820px) {
+  .pickers { padding: 2px 0 2px 12px; overflow: hidden; }
+  .picker { gap: 8px; padding: 9px 0; align-items: center; }
+  .picker-label { width: auto; padding-top: 0; font-size: 12px; }
+  .picker .chips { margin: 0; padding: 1px 12px 1px 0; }
+}

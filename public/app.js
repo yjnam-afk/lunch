@@ -396,11 +396,12 @@ function setLoc(loc) {
 // ══════════ 추천: 날씨 × 요일 × 기분 ══════════
 const DAYS = [
   { name: '일요일', theme: '가볍고 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
-  { name: '월요일', theme: '월요일엔 든든한 한식', w: { '든든한': 1.2, '한식': 1 } },
-  { name: '화요일', theme: '화끈하게 매콤한 화요일', w: { '매콤한': 1.6 } },
-  { name: '수요일', theme: '수요일은 면 요일', w: { '면': 1.8 } },
-  { name: '목요일', theme: '목요일엔 고기로 충전', w: { '고기': 1.6, '든든한': 0.6 } },
-  { name: '금요일', theme: '금요일엔 조금 특별하게', w: { '특별한 날': 1.8 } },
+  // 요일마다 메뉴를 정해 두지 않는다 (월요일이라고 한식, 수요일이라고 면일 이유가 없다). 금요일만 조금 특별한 곳을 살짝 올린다.
+  { name: '월요일', theme: '', w: {} },
+  { name: '화요일', theme: '', w: {} },
+  { name: '수요일', theme: '', w: {} },
+  { name: '목요일', theme: '', w: {} },
+  { name: '금요일', theme: '금요일엔 조금 특별하게', w: { '특별한 날': 1.2 } },
   { name: '토요일', theme: '가볍고 간단하게', w: { '가벼운': 1, '빠른 식사': 1 } },
 ];
 
@@ -535,10 +536,10 @@ const COPY_WEATHER = {
 };
 const COPY_DAY = [
   ['오늘은 맛있는 거라도 먹어야지', '잘 먹을 자격 있는 날'],
-  ['월요병엔 든든한 한 끼가 약', '한 주의 시작은 밥심으로', '월요일을 버티게 하는 건 점심뿐', '아직 월요일이라니, 밥이라도 맛있게'],
-  ['화요일은 화끈하게', '화요일, 슬슬 매운 게 당길 때', '아직 화요일? 화끈하게 넘기자'],
-  ['일주일의 반, 후루룩 넘기기', '수요일은 면 먹는 날', '주말까지 절반, 면발로 버티기'],
-  ['목요일, 고기로 충전할 타이밍', '금요일 같은 목요일을 위하여', '주말이 보이는 목요일엔 든든하게'],
+  ['월요병엔 맛있는 점심이 약', '월요일을 버티게 하는 건 점심뿐', '아직 월요일이라니, 밥이라도 맛있게', '한 주의 첫 점심, 기분 좋게'],
+  ['아직 화요일? 점심이라도 맛있게', '화요일의 낙은 점심시간', '월요일은 넘겼다, 이제 점심'],
+  ['일주일의 반, 점심으로 넘기기', '주말까지 절반 남은 수요일', '수요일, 한 주의 고비는 점심으로'],
+  ['금요일 같은 목요일을 위하여', '주말이 보이는 목요일', '하루만 더 버티면 금요일'],
   ['금요일이니까 조금 특별하게', '한 주 버틴 나에게 주는 점심', '불금의 시작은 점심부터', '이번 주도 수고한 우리에게'],
   ['오늘은 맛있는 거라도 먹어야지', '잘 먹을 자격 있는 날'],
 ];
@@ -635,7 +636,7 @@ function heroCopy(dish, ctx) {
   const weatherOk = wk && (fits.weather > 0.5 || wk === 'nice' || wk === 'dust'); // 날씨와 상관없는 메뉴엔 날씨 얘기를 하지 않는다
   if (mk) { add(COPY_COMBO[(wk === 'snow' ? 'cold' : wk) + '+' + mk], 3); add(COPY_MOOD[mk], 2); }
   if (weatherOk) add(COPY_WEATHER[wk], mk ? 1 : 3);
-  if (fits.day > 0.5 && !mk) add(COPY_DAY[dayIndex()], 2); // 기분을 골랐으면 요일 문구는 뺀다 ('가볍게'를 골랐는데 '든든한 한 끼'가 나오지 않게)
+  if (!mk) add(COPY_DAY[dayIndex()]); // 요일 문구는 메뉴와 상관없는 말만 쓴다. 기분을 골랐으면 기분 문구가 먼저라 뺀다
   if (ctx.party) add(COPY_PARTY[ctx.party.n]);
   if (ctx.budget) add(COPY_BUDGET.map(x => x.replace('{b}', budgetLabel(ctx.budget))));
   const slot = timeSlot();
@@ -667,7 +668,7 @@ function heroCopy(dish, ctx) {
 }
 function rememberCopy(...items) {
   for (const x of items) { const k = JSON.stringify(x); if (!usedCopy.includes(k)) usedCopy.push(k); }
-  while (usedCopy.length > 40) usedCopy.shift();
+  while (usedCopy.length > 90) usedCopy.shift(); // 한 번 나온 문구는 다른 문구가 다 돌 때까지 쉰다
   LS.set('copyUsed', usedCopy);
 }
 
@@ -820,6 +821,7 @@ function scoreOf(r, ctx) {
 }
 
 // 추천 카드: 점수 순으로 5개를 뽑지 않고, 서로 다른 관점(종합·날씨·기분/요일·가깝고 알뜰·새로운 곳)에서 한 곳씩 고른다
+const SEEN_REST = 100;
 function pickTop(count) {
   const ctx = state.ctx;
   const pool = state.restaurants.filter(r => r._lunch).sort((a, b) => b._score - a._score);
@@ -837,25 +839,28 @@ function pickTop(count) {
     }
     if (best) { best._role = role; picks.push(best); kinds.add(kindOf(best)); }
   };
-  // 돌려 가며 추천: 최근 이틀 안에 카드로 보여 준 집과, 최근 사흘 안에 1순위로 내세운 메뉴 종류는 일단 빼고 고른다.
+  // 돌려 가며 추천: 최근 일주일 안에 카드로 보여 준 집(최근 100장)과, 최근 1순위로 내세운 메뉴 8가지는 일단 빼고 고른다.
   // (날씨·요일 점수가 큰 겨울엔 감점만으로는 매번 같은 찌개집이 이겨서, 아예 차례를 넘긴다. 뺄 만큼 뺐는데 남는 집이 없으면 그때만 다시 넣는다)
   const nowT = Date.now();
-  const seenRest = new Set(LS.get('shown', []).filter(t => nowT - t.t < 48 * 3600000).slice(-20).map(t => t.id));
-  const seenDish = new Set([...new Set(LS.get('shownDish', []).filter(t => nowT - t.t < 72 * 3600000).map(t => t.k).reverse())].slice(0, 3));
+  const seenList = LS.get('shown', []).filter(t => nowT - t.t < 7 * 86400000).slice(-SEEN_REST).map(t => t.id);
+  const seenRest = new Set(seenList);
+  // 조건에 맞는 집을 이미 다 보여 줬다면, 그중 가장 오래전에 보여 준 집부터 다시 꺼낸다
+  const stale = r => { const i = seenList.lastIndexOf(r.id); return i < 0 ? 0 : 8 * (i + 1) / seenList.length; };
+  const seenDish = new Set([...new Set(LS.get('shownDish', []).filter(t => nowT - t.t < 96 * 3600000).map(t => t.k).reverse())].slice(0, 8));
   const fresh = r => !seenRest.has(r.id);
   const newDish = r => !(r._best && seenDish.has(r._best.key));
   const takeFresh = (role, value, ok = () => true, anyScore = false) => {
     const n = picks.length;
     take(role, value, r => ok(r) && fresh(r), anyScore);
-    if (picks.length === n) take(role, value, ok, anyScore);
+    if (picks.length === n) take(role, r => value(r) - stale(r), ok, anyScore);
   };
   // 1순위는 헤드라인에 "○○ 어때요"로 나가므로, 그 음식이 정말 주력인 집에서만 고른다 (없으면 전체에서)
   // 기분을 골랐으면 1순위는 반드시 그 기분에 맞는 집이어야 한다 (날씨·요일보다 기분이 먼저)
   const topRole = `${lunchDay().today ? '오늘' : ctx.day.name}의 1순위`;
   if (ctx.mood) takeFresh(topRole, r => r._score + r._fit.mood, r => claimable(r) && r._fit.mood > 0.8, true); // 날씨 때문에 점수가 낮아도 기분이 먼저
   if (!picks.length) take(topRole, r => r._score, r => claimable(r) && fresh(r) && newDish(r));
-  if (!picks.length) take(topRole, r => r._score, r => claimable(r) && newDish(r));
-  if (!picks.length) take(topRole, r => r._score, claimable);
+  if (!picks.length) take(topRole, r => r._score - stale(r), r => claimable(r) && newDish(r));
+  if (!picks.length) take(topRole, r => r._score - stale(r), claimable);
   if (!picks.length) take(topRole, r => r._score);
   if (ctx.phrase !== '오늘 점심은') takeFresh('날씨 맞춤', r => r._score + r._fit.weather * 1.5, r => r._fit.weather > 0.8);
   if (ctx.mood && MOOD_ADVERB[ctx.mood.key]) takeFresh('기분 맞춤', r => r._score + r._fit.mood * 1.5, r => r._fit.mood > 0.8);
@@ -893,7 +898,7 @@ function rememberShown(picks) {
   if (shownSaved === state.shuffle || !picks.length) return; // 한 번 연 화면(또는 '다른 추천' 한 번)에 한 번만 기록
   shownSaved = state.shuffle;
   const now = Date.now();
-  const list = LS.get('shown', []).filter(t => now - t.t < 80 * 3600000).slice(-60);
+  const list = LS.get('shown', []).filter(t => now - t.t < 7 * 86400000).slice(-(SEEN_REST + 20));
   picks.forEach((r, i) => list.push({ id: r.id, t: now, top: i === 0 ? 1 : 0 }));
   LS.set('shown', list);
   if (picks[0]._best) LS.set('shownDish', [...LS.get('shownDish', []).filter(t => now - t.t < 96 * 3600000).slice(-24), { k: picks[0]._best.key, t: now }]);
@@ -1010,7 +1015,7 @@ function renderHero() {
     $('#headline').innerHTML = `<span class="kicker">${esc(ld.today ? pickCopy(COPY_PLAIN, 'k') : pickCopy(COPY_PLAIN, 'k').replace(/오늘/g, ctx.day.name))}</span>${ld.today ? '오늘' : ctx.day.name}은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
   } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '<span class="kicker">오늘 점심, 고민은 여기까지</span>오늘 점심, 뭐 먹지?'; }
   $('#subline').innerHTML = [
-    `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme)}</span>`,
+    `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme || ctx.day.name + ' 점심')}</span>`,
     ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason || ctx.mood.label)}</span>`,
     ctx.party && `<span>👥 ${esc(ctx.party.label)}</span>`,
     ctx.budget && `<span>💰 1인 ${budgetLabel(ctx.budget)} 이내</span>`,
@@ -1133,7 +1138,7 @@ function renderList() {
   const catCount = new Map();
   for (const r of state.restaurants) catCount.set(r.category, (catCount.get(r.category) || 0) + 1);
   $('#catChips').innerHTML = (state.dish ? chip(`${dishByKey[state.dish].icon} ${state.dish} ✕`, true, 'data-clear-dish') : '')
-    + [...catCount].sort((a, b) => b[1] - a[1]).map(([c, n]) => chip(`${c} ${n}`, state.cats.has(c), `data-cat="${esc(c)}"`)).join('');
+    + [...catCount].sort((a, b) => b[1] - a[1]).map(([c, n]) => chip(c, state.cats.has(c), `data-cat="${esc(c)}" data-n="${n}"`)).join('');
   const present = new Set(state.restaurants.flatMap(r => [...r._tags]));
   $('#tagChips').innerHTML = [...VOCAB.filter(t => present.has(t)), ...[...present].filter(t => !VOCAB.includes(t)).sort()]
     .map(t => chip('#' + t, state.tags.has(t), `data-tag="${esc(t)}"`)).join('');
