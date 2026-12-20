@@ -1015,7 +1015,6 @@ function renderHero() {
     $('#headline').innerHTML = `<span class="kicker">${esc(ld.today ? pickCopy(COPY_PLAIN, 'k') : pickCopy(COPY_PLAIN, 'k').replace(/오늘/g, ctx.day.name))}</span>${ld.today ? '오늘' : ctx.day.name}은 <span class="hd"><span class="emo">${catIcon(first.category)}</span><mark>${esc(first.category)}</mark></span> 어때요?`;
   } else { delete $('#headline').dataset.copy; $('#headline').innerHTML = '<span class="kicker">오늘 점심, 고민은 여기까지</span>오늘 점심, 뭐 먹지?'; }
   $('#subline').innerHTML = [
-    `<span class="sub-day"><b>${ctx.day.name[0]}</b>${esc(ctx.day.theme || ctx.day.name + ' 점심')}</span>`,
     ctx.mood && `<span>${ctx.mood.icon} ${esc(ctx.mood.reason || ctx.mood.label)}</span>`,
     ctx.party && `<span>${'🧑'.repeat({ 1: 1, 2: 2, 4: 3, 6: 4 }[ctx.party.n] || 2)} ${esc(ctx.party.label)}</span>`, // 고른 인원만큼 사람 수가 달라진다
     ctx.budget && `<span>💰 1인 ${budgetLabel(ctx.budget)} 이내</span>`,
