@@ -923,10 +923,15 @@ function intro() {
   introTimer = setTimeout(() => document.body.classList.remove('intro'), 900);
 }
 
+// 별 다섯 개: 반 개 단위까지 그린다 (3.5 → ★★★ + 반쪽 + ☆)
+function starsHtml(v) {
+  const x = Math.round(v * 2) / 2, full = Math.floor(x), half = x > full;
+  return `<span class="stars">${'★'.repeat(full)}${half ? '<span class="half">☆</span>' : ''}${'☆'.repeat(5 - full - (half ? 1 : 0))}</span>`;
+}
+const starWord = v => (v ? `${v}점 · ${STAR_WORDS[Math.ceil(v)]}` : '');
 function ratingHtml(r) {
   if (r.review_count) {
-    const full = Math.round(r.rating_avg);
-    return `<span class="stars">${'★'.repeat(full)}${'☆'.repeat(5 - full)}</span> ${r.rating_avg.toFixed(1)} <span class="none">우리 평가 ${r.review_count}</span>`;
+    return `${starsHtml(r.rating_avg)} ${r.rating_avg.toFixed(1)} <span class="none">우리 평가 ${r.review_count}</span>`;
   }
   if (r.nv_link && (r.nv_score || nvCount(r))) return `<span class="src">네이버</span>${r.nv_score ? `<span class="stars">★</span> ${r.nv_score.toFixed(2)} ` : ''}<span class="none">리뷰 ${compact(nvCount(r))}</span>`;
   if (r.ext_score) return `<span class="src">카카오맵</span><span class="stars">★</span> ${r.ext_score.toFixed(1)} <span class="none">리뷰 ${r.ext_reviews}</span>`;
@@ -1212,6 +1217,7 @@ const fmtDate = s => {
   return isNaN(d) ? '' : d.toLocaleDateString('ko-KR');
 };
 let draftRating = 0;
+const starClass = n => (n <= draftRating ? 'on' : n - 0.5 === draftRating ? 'half' : '');
 const STAR_WORDS = ['', '다신 안 가요 😵', '그냥 그래요 😐', '괜찮아요 🙂', '맛있어요 😋', '인생 맛집! 🤩'];
 
 async function openDetail(id) {
@@ -1277,9 +1283,9 @@ function renderDetail(reviews) {
       <form class="review-form${editing ? ' editing' : ''}" id="formReview">
         <div class="line">
           <div class="star-input" role="radiogroup" aria-label="별점">
-            ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${n <= draftRating ? 'on' : ''}" aria-label="${n}점">★</button>`).join('')}
+            ${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" class="${starClass(n)}" aria-label="${n}점 ${n > 1 ? ` (왼쪽 절반을 누르면 ${n - 0.5}점)` : ''}">★</button>`).join('')}
           </div>
-          <span class="star-label" id="starLabel">${STAR_WORDS[draftRating] || ''}</span>
+          <span class="star-label" id="starLabel">${starWord(draftRating)}</span>
           <input name="nickname" placeholder="닉네임" maxlength="20" required value="${esc(editing ? editing.nickname : me)}"${editing ? ' readonly' : ''}>
         </div>
         <textarea name="comment" rows="2" maxlength="500" placeholder="한 줄 후기 (선택) — 추천 메뉴, 웨이팅, 양 등">${editing ? esc(editing.comment) : ''}</textarea>
@@ -1292,7 +1298,7 @@ function renderDetail(reviews) {
         : reviews.length ? reviews.map(v => `
           <div class="review${editing && editing.id === v.id ? ' editing' : ''}">
             <div class="review-top">
-              <span><span class="who">${esc(v.nickname)}</span> <span class="rating"><span class="stars">${'★'.repeat(v.rating)}${'☆'.repeat(5 - v.rating)}</span></span></span>
+              <span><span class="who">${esc(v.nickname)}</span> <span class="rating">${starsHtml(v.rating)}</span></span>
               <span class="when">${fmtDate(v.created_at)}${v.nickname === me ? ` <button class="btn small" data-edit-review="${v.id}">수정</button> <button class="btn small danger" data-del-review="${v.id}">삭제</button>` : ''}</span>
             </div>
             ${v.comment ? `<p>${esc(v.comment)}</p>` : ''}
@@ -1577,8 +1583,10 @@ $('#detail').addEventListener('click', async e => {
   const id = state.detailId;
   const star = e.target.closest('[data-star]');
   if (star) {
-    draftRating = Number(star.dataset.star);
-    for (const b of $('#detail').querySelectorAll('[data-star]')) b.classList.toggle('on', Number(b.dataset.star) <= draftRating);
+    // 별의 왼쪽 절반을 누르면 반 개 (키보드로 누르면 한 개)
+    const box = star.getBoundingClientRect(), n = Number(star.dataset.star);
+    draftRating = Math.max(1, e.detail && e.clientX - box.left < box.width / 2 ? n - 0.5 : n); // 최저는 1점
+    for (const b of $('#detail').querySelectorAll('[data-star]')) b.className = starClass(Number(b.dataset.star));
     return;
   }
   const edit = e.target.closest('[data-edit-review]');
@@ -2200,8 +2208,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('#btnShuffle')) { burst(e.target.closest('#btnShuffle'), ['🎲', '🍜', '🍣', '🍔', '🥘', '🍛'], 9, e); buzz(12); }
   const star = e.target.closest('[data-star]');
   if (star) {
-    const n = Number(star.dataset.star), label = document.getElementById('starLabel');
-    if (label) { label.textContent = STAR_WORDS[n]; label.classList.remove('show'); void label.offsetWidth; label.classList.add('show'); }
+    const n = draftRating, label = document.getElementById('starLabel');
+    if (label) { label.textContent = starWord(n); label.classList.remove('show'); void label.offsetWidth; label.classList.add('show'); }
     if (n === 5) burst(star, ['⭐', '🤩', '✨'], 8, e);
     buzz(6);
   }

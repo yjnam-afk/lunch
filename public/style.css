@@ -1163,3 +1163,17 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 #tagChips .chip.on { background: var(--accent-soft); color: var(--accent); }
 
 #toast { word-break: keep-all; text-wrap: balance; }
+/* 넓은 화면: 조건(가격·거리·방문·평점)은 왼쪽, 정렬은 오른쪽 끝에 두어 줄이 양쪽 끝을 다 쓰게 한다 */
+@media (min-width: 821px) {
+  .selects #fSort { order: 9; margin-left: auto; }
+  #tagChips { margin-left: -9px; } /* 테두리 없는 태그는 글자가 왼쪽 끝 선에 맞게 */
+}
+
+/* ── 별 반 개 ── */
+.stars .half { position: relative; display: inline-block; }
+.stars .half::before { content: '★'; position: absolute; left: 0; top: 0; width: 50%; overflow: hidden; }
+.star-input button { position: relative; }
+.star-input button.half::before { content: '★'; position: absolute; left: 2px; top: 0; width: calc((100% - 4px) / 2); overflow: hidden; color: var(--star); -webkit-text-stroke: 0; }
+/* 마우스를 올려도 고른 별(반 개 포함)이 그대로 보이게: 미리보기 색칠은 하지 않는다 */
+.star-input button:not(.on):hover, .star-input button:not(.on):has(~ button:hover) { color: var(--card-2); }
+.star-input:hover button.on { color: var(--star); }
