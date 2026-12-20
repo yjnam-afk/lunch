@@ -1951,7 +1951,14 @@ $('#catChips').addEventListener('click', e => {
   const c = e.target.closest('[data-cat]'); if (c) toggle(state.cats, c.dataset.cat);
 });
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
-$('#btnMore').addEventListener('click', () => { state.limit += 24; renderList(); });
+// 더 보기: 보고 있던 자리는 그대로 두고 그 아래로 목록만 이어 붙인다 (버튼을 따라 맨 아래로 끌려가지 않게)
+$('#btnMore').addEventListener('click', () => {
+  const y = window.scrollY;
+  state.limit += 24;
+  renderList();
+  const keep = () => window.scrollTo({ top: y, behavior: 'instant' });
+  keep(); requestAnimationFrame(keep);
+});
 $('#btnShuffle').addEventListener('click', e => {
   const b = e.currentTarget; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); // 주사위 굴리기
   (state.picks || []).forEach((r, i) => shownPenalty.set(r.id, (shownPenalty.get(r.id) || 0) + (i ? 2 : 3)));
