@@ -1001,6 +1001,8 @@ function renderHero() {
   document.body.dataset.mood = state.cond ? state.cond.mood : '';
 
   const first = heroReady ? (state.picks || [])[0] : null;
+  $('#headline').classList.toggle('wait', !heroReady); // 재료가 모이기 전에는 임시 문구 대신 빈 자리표시만 보여 준다
+  $('#subline').classList.toggle('wait', !heroReady);
   const topDish = first && claimable(first) && first._best; // 주력이 아닌 음식 이름을 헤드라인에 걸지 않는다
   if (topDish) {
     // 같은 조건·같은 메뉴라면 문구를 다시 뽑지 않는다 (뒤늦게 다시 그려질 때 문구가 바뀌며 줄 수가 달라지지 않게)

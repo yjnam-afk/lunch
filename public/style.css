@@ -1180,3 +1180,12 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 
 /* 내용이 안 바뀐 추천 카드는 등장 효과 없이 그대로 둔다 */
 .picks .pick.stay, .picks .pick.stay .pick-photo img { animation: none; }
+
+/* 처음 열 때: 추천이 정해지기 전에는 헤드라인 글자를 감추고 자리표시 막대만 보여 준다 (임시 문구가 나왔다 바뀌지 않게) */
+.headline.wait, .headline.wait .kicker { color: transparent; user-select: none; }
+.headline.wait {
+  border-radius: 18px; max-width: 620px;
+  background: linear-gradient(100deg, var(--card) 30%, var(--card-2) 50%, var(--card) 70%) 0 0 / 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.subline.wait { visibility: hidden; }
