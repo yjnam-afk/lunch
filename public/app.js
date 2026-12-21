@@ -943,9 +943,10 @@ function ratingHtml(r) {
 // 어디 평점인지 꼭 밝힌다 (네이버·카카오 숫자를 우리 평가로 착각하지 않게)
 const ratingShort = r => (r.review_count ? `우리 평가 ★ ${r.rating_avg.toFixed(1)} · ${r.review_count}명` : r.nv_score ? `네이버 ★ ${r.nv_score.toFixed(1)}` : r.nv_link && nvCount(r) ? `네이버 리뷰 ${compact(nvCount(r))}` : r.ext_score ? `카카오 ★ ${r.ext_score.toFixed(1)}` : '');
 
+const fixPhoto = u => (u && window.PHOTO_FIX && window.PHOTO_FIX[u]) || u; // 음식이 아닌 대표 사진은 골라 둔 음식 사진으로
 function photoHtml(r, spec) {
   const ph = `<span class="ph">${iconOf(r)}</span>`;
-  const src = (r._sig && r._sig.i) || r.image; // 대표 메뉴 사진이 있으면 그것을 메인 사진으로
+  const src = fixPhoto((r._sig && r._sig.i) || r.image); // 대표 메뉴 사진이 있으면 그것을 메인 사진으로
   return src ? `${ph}<img src="${esc(thumb(src, spec))}" data-o="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" decoding="async" onerror="imgFail(this)">` : ph;
 }
 
@@ -1277,7 +1278,7 @@ function renderDetail(reviews) {
       ${row('네이버', r.nv_link ? `${r.nv_score ? `★ ${r.nv_score.toFixed(2)} ` : ''}${nvReviewLinks(r)}${r.nv_tip ? `<br><span class="hint">“${esc(r.nv_tip)}”</span>` : ''}` : '')}
     </dl>
     ${r._items.length ? `<div class="d-section"><h3>메뉴</h3>
-      <div class="sig-box">${r._sig.i ? `<img class="sig-img" src="${esc(thumb(r._sig.i, 'C160x160'))}" data-o="${esc(r._sig.i)}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ''}<span class="sig-chip">대표 메뉴</span><strong>${esc(r._sig.n)}</strong>${r._sig.p ? `<b>${won(r._sig.p)}</b>` : ''}</div>
+      <div class="sig-box">${r._sig.i ? `<img class="sig-img" src="${esc(thumb(fixPhoto(r._sig.i), 'C160x160'))}" data-o="${esc(fixPhoto(r._sig.i))}" alt="" referrerpolicy="no-referrer" onerror="imgFail(this)">` : ''}<span class="sig-chip">대표 메뉴</span><strong>${esc(r._sig.n)}</strong>${r._sig.p ? `<b>${won(r._sig.p)}</b>` : ''}</div>
       ${r._item && r._item.n !== r._sig.n ? `<div class="sig-box today"><span class="sig-chip">오늘 추천</span><strong>${esc(r._item.n)}</strong>${r._item.p ? `<b>${won(r._item.p)}</b>` : ''}</div>` : ''}
       <ul class="menu-list${priced ? '' : ' plain'}">${r._items.filter(m => m !== r._sig && !(r._item && m.n === r._item.n)).slice(0, 14).map(m =>
         `<li${r._item && m.n === r._item.n ? ' class="hit"' : ''}><span>${esc(m.n)}${m.side ? ' <small class="side">곁들임</small>' : ''}</span>${m.p ? `<b>${won(m.p)}</b>` : ''}</li>`).join('')}</ul></div>` : ''}
