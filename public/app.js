@@ -1101,7 +1101,7 @@ function render() {
         </div>
       </article>`);
   const prev = render.cards || [];
-  const html = picks.length
+  const html = !heroReady ? '<div class="skeleton tall"></div>' : picks.length
     ? cards.map((c, i) => (c === prev[i] ? c.replace('class="pick', 'class="pick stay') : c)).join('')
     : state.loaded ? '<p class="hint">음식점을 등록하면 날씨·요일·기분에 맞춰 골라 드려요.</p>' : '<div class="skeleton tall"></div>';
   if (html !== render.html) $('#picks').innerHTML = render.html = html;
@@ -1116,7 +1116,7 @@ function setMine(h) { if (h !== setMine.last) $('#mine').innerHTML = setMine.las
 function renderMine() {
   const ranked = [...visitInfo].map(([id, v]) => ({ r: byId(id), v })).filter(x => x.r)
     .sort((a, b) => b.v.count - a.v.count || b.v.last.localeCompare(a.v.last));
-  if (!state.loaded || !state.restaurants.length) { setMine(''); return; }
+  if (!heroReady || !state.restaurants.length) { setMine(''); return; }
   // 모두의 단골집: 우리가 다 합쳐 두 번 이상 간 곳, 많이 간 순서로 5곳 (여러 명이 간 곳 먼저)
   const all = state.restaurants.filter(r => r.visit_count >= 2)
     .sort((a, b) => b.visit_count - a.visit_count || (b.visitor_count || 0) - (a.visitor_count || 0) || a._name.localeCompare(b._name));
@@ -1160,7 +1160,7 @@ function renderList() {
     ? (list.length !== state.restaurants.length ? `${list.length} / ${state.restaurants.length}` : `${list.length}`) : '';
   $('#btnMore').hidden = list.length <= state.limit;
   $('#btnMore').textContent = `더 보기 (${Math.max(0, list.length - state.limit)}곳 남음)`;
-  if (!state.loaded) {
+  if (!state.loaded || !heroReady) { // 추천 순서가 정해질 때까지는 자리만 잡아 둔다
     $('#list').innerHTML = '<div class="skeleton"></div>'.repeat(8);
   } else if (!state.restaurants.length) {
     $('#list').innerHTML = `<div class="empty"><strong>아직 등록된 음식점이 없어요</strong>
