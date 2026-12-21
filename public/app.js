@@ -244,6 +244,9 @@ function decorate(r) {
       || (p75 >= 9000 && m.p > 0 && m.p <= p75 * 0.5 && !/김밥|샌드위치|토스트|버거|주먹밥|샐러드|컵밥|도시락/.test(m.n));
     if (m.r && !SIDE_ITEM.test(m.n)) m.side = false; // 가게가 대표로 건 메뉴는 싸다는 이유만으로 곁들임 취급하지 않는다
   }
+  // 카페는 음료·디저트가 본업이다: 곁들임으로 치지 않고 메뉴판 순서 그대로 둔다 (카페의 대표 메뉴가 '어묵탕'이 되지 않게)
+  const cafe = /카페|디저트/.test(r.category) || /스타벅스|커피|카페|투썸|이디야|폴바셋|할리스|빽다방|메가MGC|컴포즈|바나프레소/i.test(r.name);
+  if (cafe && r._items.filter(m => m.side).length > r._items.length / 2) for (const m of r._items) m.side = false;
   const mainItems = r._items.filter(m => !m.side);
   if (mainItems.length) r._items = [...mainItems, ...r._items.filter(m => m.side)]; // 식사 메뉴를 앞에
   r._menus = r._items.slice(0, 6).map(m => m.n);
