@@ -1177,3 +1177,6 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 /* 마우스를 올려도 고른 별(반 개 포함)이 그대로 보이게: 미리보기 색칠은 하지 않는다 */
 .star-input button:not(.on):hover, .star-input button:not(.on):has(~ button:hover) { color: var(--card-2); }
 .star-input:hover button.on { color: var(--star); }
+
+/* 내용이 안 바뀐 추천 카드는 등장 효과 없이 그대로 둔다 */
+.picks .pick.stay, .picks .pick.stay .pick-photo img { animation: none; }

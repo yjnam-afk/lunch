@@ -1086,8 +1086,8 @@ function render() {
 
   // 추천 카드
   $('#btnShuffle').hidden = state.restaurants.length <= 5;
-  $('#picks').innerHTML = picks.length
-    ? picks.map((r, i) => `
+  // 내용이 그대로인 카드는 다시 튀어 오르지 않게 한다 (바뀐 카드만 등장 효과)
+  const cards = picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
         <div class="pick-photo">${photoHtml(r, i ? 'C480x480' : 'C960x720')}</div>
         <div class="pick-top"><span class="rank">${i + 1}</span><span class="role">${esc(r._role || '')}</span>${r._new ? '<span class="glass new">NEW</span>' : ''}${ratingShort(r) ? `<span class="glass">${ratingShort(r)}</span>` : ''}${r._walk != null ? `<span class="glass">🚶 ${r._walk}분</span>` : ''}${visitInfo.has(r.id) ? `<span class="glass">✓ ${visitInfo.get(r.id).count}번</span>` : ''}</div>
@@ -1099,18 +1099,24 @@ function render() {
           ${ctx.party && ctx.party.n > 1 && r._item && r._item.p && !SHARE_ITEM.test(r._item.n) ? `<span class="pick-total">${ctx.party.n === 6 ? '5명' : ctx.party.n === 4 ? '4명' : '2명'} 기준 약 ${won(r._item.p * (ctx.party.n === 6 ? 5 : ctx.party.n))}</span>` : ''}
           <span class="why">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</span>
         </div>
-      </article>`).join('')
+      </article>`);
+  const prev = render.cards || [];
+  const html = picks.length
+    ? cards.map((c, i) => (c === prev[i] ? c.replace('class="pick', 'class="pick stay') : c)).join('')
     : state.loaded ? '<p class="hint">음식점을 등록하면 날씨·요일·기분에 맞춰 골라 드려요.</p>' : '<div class="skeleton tall"></div>';
+  if (html !== render.html) $('#picks').innerHTML = render.html = html;
+  render.cards = cards;
 
   renderMine();
   renderList();
 }
 
 const MINE_TOP = 5;
+function setMine(h) { if (h !== setMine.last) $('#mine').innerHTML = setMine.last = h; }
 function renderMine() {
   const ranked = [...visitInfo].map(([id, v]) => ({ r: byId(id), v })).filter(x => x.r)
     .sort((a, b) => b.v.count - a.v.count || b.v.last.localeCompare(a.v.last));
-  if (!state.loaded || !state.restaurants.length) { $('#mine').innerHTML = ''; return; }
+  if (!state.loaded || !state.restaurants.length) { setMine(''); return; }
   // 모두의 단골집: 우리가 다 합쳐 두 번 이상 간 곳, 많이 간 순서로 5곳 (여러 명이 간 곳 먼저)
   const all = state.restaurants.filter(r => r.visit_count >= 2)
     .sort((a, b) => b.visit_count - a.visit_count || (b.visitor_count || 0) - (a.visitor_count || 0) || a._name.localeCompare(b._name));
@@ -1120,17 +1126,18 @@ function renderMine() {
     <div class="regulars">${allShown.map(r =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
   if (!ranked.length) {
-    $('#mine').innerHTML = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
-    return;
+    setMine.v = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
+    setMine(setMine.v); return;
   }
   // 단골집: 두 번 이상 간 곳만(없으면 가 본 곳), 많이 간 순서로 5곳. 나머지는 '더 보기'를 눌러야 펼친다.
   const twice = ranked.filter(x => x.v.count >= 2), often = twice.length ? twice : ranked;
   const shown = often.slice(0, MINE_TOP); // 딱 5곳만. 전체는 '내 기록'에서 본다
-  $('#mine').innerHTML = `
+  setMine.v = `
     <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
     <div class="regulars my">${shown.map(({ r, v }) =>
       `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
+  setMine(setMine.v);
 }
 
 // 검색·필터 중에는 이 부분만 다시 그린다 (추천 카드는 그대로 두어 깜빡이지 않게)
