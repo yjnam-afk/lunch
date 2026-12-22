@@ -2099,7 +2099,19 @@ async function healNickname() {
   updateLogBtn();
 }
 loadRestaurants().then(healNickname).then(loadVisits).then(autoSync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.loaded) autoSync(); }); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
+// 창을 다시 보거나 눌렀을 때, 그리고 화면을 켜 둔 동안에는 2분마다 식권대장 내역을 새로 받는다 (휴대폰 앱으로 결제해도 PC 화면의 남은 금액이 따라오게)
+// 방금(1분 안에) 받았으면 건너뛰는데, 그 직후에 결제하고 돌아온 경우를 위해 1분이 지나는 대로 한 번 더 받는다.
+let syncRetry;
+function syncSoon() {
+  if (document.hidden || !state.loaded || !sikdaeLive()) return;
+  const wait = 60000 - (Date.now() - LS.get('sikdae', null).at);
+  clearTimeout(syncRetry);
+  if (wait > 0) syncRetry = setTimeout(syncSoon, wait + 500); else autoSync();
+}
+document.addEventListener('visibilitychange', syncSoon);
+window.addEventListener('focus', syncSoon);
+window.addEventListener('pageshow', e => { if (e.persisted) syncSoon(); }); // 뒤로 가기로 되살아난 화면
+setInterval(syncSoon, 120000); // 다른 앱(식권대장)에서 결제하고 돌아왔을 때
 // '현재 위치'를 쓰는 기기(주로 휴대폰)는 열 때마다 위치를 다시 확인하고, 달라졌으면 추천이 바뀐다.
 // 그 확인이 끝난 뒤에 헤드라인을 띄워야, 먼저 나온 문구가 곧바로 다른 문구로 바뀌는 일이 없다.
 geoPending = !state.loc || (state.loc.source === 'geo' && !state.loc.fixed);
