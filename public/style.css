@@ -1189,3 +1189,29 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
   animation: shimmer 1.4s linear infinite;
 }
 .subline.wait { visibility: hidden; }
+
+/* ══════════ 지도 보기 ══════════ */
+.as-map #list, .as-map .more { display: none; }
+.map-box[hidden] { display: none; }
+#map { height: min(68vh, 640px); min-height: 380px; border-radius: var(--r-lg); overflow: hidden; box-shadow: 0 0 0 1px var(--line); background: var(--card-2); z-index: 0; }
+#mapNote { margin: 10px 2px 0; }
+.pin {
+  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  background: #fff; color: #16181d; font-size: 19px; line-height: 1;
+  box-shadow: 0 0 0 2px #16181d, 0 6px 14px rgba(0, 0, 0, .25); transition: transform .15s var(--ease);
+}
+.pin.many { background: #16181d; color: #fff; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pin.hot { box-shadow: 0 0 0 3px var(--accent), 0 6px 14px rgba(0, 0, 0, .25); }
+.pin.many.hot { background: var(--accent); }
+.leaflet-marker-icon:hover .pin { transform: scale(1.15); }
+.pin-me { display: block; width: 20px; height: 20px; border-radius: 50%; background: #2f6fed; box-shadow: 0 0 0 4px #fff, 0 0 0 10px rgba(47, 111, 237, .25); }
+.leaflet-popup-content-wrapper { border-radius: 16px; }
+.leaflet-popup-content { margin: 10px; font: inherit; }
+.map-pop { max-height: 260px; overflow-y: auto; display: grid; gap: 2px; }
+.leaflet-popup-content .map-n { margin: 2px 6px 4px; font-size: 12px; font-weight: 700; color: #6b7280; }
+.map-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 8px 6px; border-radius: 10px; cursor: pointer; font: inherit; color: #16181d; }
+.map-row:hover { background: #f1f2f4; }
+.map-ico { font-size: 20px; flex: none; }
+.map-txt { min-width: 0; display: grid; gap: 2px; }
+.map-txt b { font-size: 14px; font-weight: 800; }
+.map-txt small { font-size: 12px; color: #6b7280; line-height: 1.35; }

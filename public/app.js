@@ -1192,6 +1192,7 @@ function renderList() {
       </article>`;
     }).join('');
   }
+  if (state.view === 'map' && state.loaded && heroReady) renderMap(list);
   // 입력 중인 검색창이 화면에서 움직이지 않도록 스크롤을 보정한다
   if (anchor) {
     const moved = anchor.getBoundingClientRect().top - before;
@@ -2088,6 +2089,101 @@ $('#log').addEventListener('click', async e => {
 
 // ══════════ 시작 ══════════
 if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그인'으로 보여 준다
+// ══════════ 지도 보기 ══════════
+// 목록과 같은 검색·필터 결과를 지도에 찍는다. 지도 도구(Leaflet)와 지도 그림(OpenStreetMap)은 '지도'를 처음 눌렀을 때만 내려받는다.
+// 같은 건물(백화점·몰)에 있는 가게는 좌표가 겹치므로 한 핀으로 묶어 개수를 보여 주고, 누르면 그 안의 가게 목록이 나온다.
+let mapObj = null, mapLayer = null, mapPins = null, mapLoading = null, mapKey = '';
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (mapLoading) return mapLoading;
+  mapLoading = new Promise((ok, fail) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.append(css);
+    const js = document.createElement('script');
+    js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.onload = ok; js.onerror = () => { mapLoading = null; fail(new Error('지도를 불러오지 못했습니다.')); };
+    document.head.append(js);
+  });
+  return mapLoading;
+}
+function setView(v) {
+  state.view = v === 'map' ? 'map' : 'list';
+  LS.set('view', state.view);
+  for (const b of $('#viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === state.view);
+  $('#browse').classList.toggle('as-map', state.view === 'map');
+  $('#mapBox').hidden = state.view !== 'map';
+  renderList();
+}
+const mapRow = r => `<button type="button" class="map-row" data-id="${r.id}"><span class="map-ico">${iconOf(r)}</span><span class="map-txt"><b>${esc(r._name)}</b>
+  <small>${[esc(r.category), r._sig ? esc(r._sig.n) + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? `🚶 ${r._walk}분` : '', ratingShort(r)].filter(Boolean).join(' · ')}</small></span></button>`;
+// 핀 그리기: 지금 확대 정도에서 화면상 44px 안에 겹치는 가게끼리 한 핀으로 묶는다 (확대하면 풀린다)
+let mapData = null;
+function drawPins() {
+  if (!mapObj || !mapData) return;
+  const L = window.L, z = mapObj.getZoom(), { placed, top } = mapData;
+  const groups = new Map();
+  for (const r of placed) {
+    const p = mapObj.project([r.lat, r.lng], z), k = Math.round(p.x / 44) + ':' + Math.round(p.y / 44);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  }
+  mapPins.clearLayers();
+  for (const g of groups.values()) {
+    const lat = g.reduce((t, r) => t + r.lat, 0) / g.length, lng = g.reduce((t, r) => t + r.lng, 0) / g.length;
+    const hot = g.some(r => top.has(r.id));
+    const icon = L.divIcon({
+      className: '', iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18],
+      html: `<span class="pin${hot ? ' hot' : ''}${g.length > 1 ? ' many' : ''}">${g.length > 1 ? g.length : iconOf(g[0])}</span>`,
+    });
+    const m = L.marker([lat, lng], { icon, title: g.length > 1 ? `${g[0]._name} 외 ${g.length - 1}곳` : g[0]._name, zIndexOffset: hot ? 500 : 0 }).addTo(mapPins);
+    // 많이 묶인 핀은 누르면 그 자리를 확대하고, 더 확대할 수 없거나 몇 곳 안 되면 목록을 보여 준다
+    const spread = Math.max(...g.map(r => Math.abs(r.lat - lat) * 111000 + Math.abs(r.lng - lng) * 88000));
+    if (g.length > 6 && z < 19 && spread > 12) m.on('click', () => mapObj.fitBounds(g.map(r => [r.lat, r.lng]), { padding: [60, 60], maxZoom: Math.min(19, z + 2) }));
+    else m.bindPopup(`<div class="map-pop">${g.length > 1 ? `<p class="map-n">이 자리에 ${g.length}곳</p>` : ''}${g.map(mapRow).join('')}</div>`, { maxWidth: 300, minWidth: 220 });
+  }
+}
+async function renderMap(list) {
+  const box = $('#map');
+  try { await loadLeaflet(); } catch (e) { $('#mapNote').textContent = e.message; return; }
+  if (state.view !== 'map') return;
+  const L = window.L;
+  if (!mapObj) {
+    mapObj = L.map(box, { scrollWheelZoom: false, zoomControl: true }).setView([37.5095, 127.0605], 16);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(mapObj);
+    mapObj.on('click', () => mapObj.scrollWheelZoom.enable()); // 지도를 한 번 눌러야 휠로 확대된다 (페이지 스크롤을 가로채지 않게)
+    mapPins = L.layerGroup().addTo(mapObj);
+    mapLayer = L.layerGroup().addTo(mapObj);
+    mapObj.on('zoomend', drawPins);
+  }
+  mapObj.invalidateSize();
+  const placed = list.filter(r => r.lat && r.lng);
+  const top = new Set((state.picks || []).map(r => r.id));
+  mapData = { placed, top };
+  drawPins();
+  const pts = placed.map(r => [r.lat, r.lng]);
+  mapLayer.clearLayers();
+  if (state.loc) {
+    pts.push([state.loc.lat, state.loc.lng]);
+    L.marker([state.loc.lat, state.loc.lng], { icon: L.divIcon({ className: '', iconSize: [20, 20], iconAnchor: [10, 10], html: '<span class="pin-me"></span>' }), title: '기준 위치', zIndexOffset: 900, interactive: false }).addTo(mapLayer);
+  }
+  $('#mapNote').textContent = !placed.length ? '조건에 맞는 음식점이 없어요.'
+    : `${placed.length}곳${placed.length < list.length ? ` · 위치 정보가 없는 ${list.length - placed.length}곳은 빠짐` : ''} · 숫자 핀은 여러 곳이 모인 자리(누르면 확대) · 주황 핀은 오늘의 추천`;
+  // 검색·필터가 바뀌었을 때만 화면을 다시 맞춘다 (핀을 눌러 보는 중에 지도가 튀지 않게)
+  const key = placed.map(r => r.id).join(',') + '|' + (state.loc ? state.loc.lat + ',' + state.loc.lng : '');
+  if (key !== mapKey && pts.length) {
+    mapKey = key;
+    // 멀리 떨어진 몇 곳 때문에 지도가 너무 넓어지지 않게, 가운데(중앙값)에서 700m 안의 핀에 화면을 맞춘다
+    const mid = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const cy = mid(pts.map(p => p[0])), cx = mid(pts.map(p => p[1]));
+    const near = pts.filter(p => Math.hypot((p[0] - cy) * 111000, (p[1] - cx) * 88000) <= 700);
+    mapObj.fitBounds(near.length >= pts.length * 0.6 ? near : pts, { padding: [40, 40], maxZoom: 17 });
+  }
+}
+$('#viewSeg').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
+$('#map').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openDetail(Number(b.dataset.id)); });
+if (LS.get('view', 'list') === 'map') { state.view = 'map'; $('#browse').classList.add('as-map'); $('#mapBox').hidden = false; for (const b of $('#viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === 'map'); }
+
 { const sk = LS.get('sikdae', null); syncPending = sikdaeLive() && Date.now() - sk.at >= 60000; } // 곧 식권대장 내역을 새로 받을 예정인지
 render();
 // 예전 방식으로 닉네임만 바꿔서 식권대장 로그인과 닉네임이 어긋난 기기를 바로잡는다: 기록을 새 닉네임으로 옮기고 로그인은 그대로 둔다
