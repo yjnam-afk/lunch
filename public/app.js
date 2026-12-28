@@ -2117,14 +2117,14 @@ function setView(v) {
 }
 const mapRow = r => `<button type="button" class="map-row" data-id="${r.id}"><span class="map-ico">${iconOf(r)}</span><span class="map-txt"><b>${esc(r._name)}</b>
   <small>${[esc(r.category), r._sig ? esc(r._sig.n) + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? `🚶 ${r._walk}분` : '', ratingShort(r)].filter(Boolean).join(' · ')}</small></span></button>`;
-// 핀 그리기: 지금 확대 정도에서 화면상 44px 안에 겹치는 가게끼리 한 핀으로 묶는다 (확대하면 풀린다)
+// 핀 그리기: 지금 확대 정도에서 화면상 가까이 겹치는 가게끼리 한 핀으로 묶는다 (확대하면 풀린다). 핀 아래에 가게 이름을 적는다.
 let mapData = null;
 function drawPins() {
   if (!mapObj || !mapData) return;
   const L = window.L, z = mapObj.getZoom(), { placed, top } = mapData;
   const groups = new Map();
   for (const r of placed) {
-    const p = mapObj.project([r.lat, r.lng], z), k = Math.round(p.x / 44) + ':' + Math.round(p.y / 44);
+    const p = mapObj.project([r.lat, r.lng], z), k = Math.round(p.x / 92) + ':' + Math.round(p.y / 58); // 이름표가 겹치지 않을 만큼 간격을 둔다
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   }
@@ -2134,7 +2134,7 @@ function drawPins() {
     const hot = g.some(r => top.has(r.id));
     const icon = L.divIcon({
       className: '', iconSize: [38, 38], iconAnchor: [19, 19], popupAnchor: [0, -18],
-      html: `<span class="pin${hot ? ' hot' : ''}${g.length > 1 ? ' many' : ''}">${g.length > 1 ? g.length : iconOf(g[0])}</span>`,
+      html: `<span class="pin${hot ? ' hot' : ''}${g.length > 1 ? ' many' : ''}">${g.length > 1 ? g.length : iconOf(g[0])}</span><span class="pin-name${hot ? ' hot' : ''}">${esc((g.find(r => top.has(r.id)) || g[0])._name.replace(/\s*[(（][^)）]*[)）]\s*$/, ''))}${g.length > 1 ? ` <i>외 ${g.length - 1}</i>` : ''}</span>`,
     });
     const m = L.marker([lat, lng], { icon, title: g.length > 1 ? `${g[0]._name} 외 ${g.length - 1}곳` : g[0]._name, zIndexOffset: hot ? 500 : 0 }).addTo(mapPins);
     // 많이 묶인 핀은 누르면 그 자리를 확대하고, 더 확대할 수 없거나 몇 곳 안 되면 목록을 보여 준다
