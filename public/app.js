@@ -228,6 +228,11 @@ function decorate(r) {
   r._name = (head ? r.name.slice(head[0].length) : r.name).trim() || r.name;
   // 식권대장 분류가 틀린 곳 바로잡기: 버거·치킨 가게가 '카페/디저트'로 들어와 있는 경우 (KFC, 바스버거 등)
   if (/카페|디저트/.test(r.category) && /버거|KFC|맥도날드|롯데리아|버거킹|맘스터치|치킨/i.test(r.name)) r.category = '프랜차이즈';
+  // 식권대장에 분류가 엉뚱하게 올라온 곳: 이름으로 분명한 것만 바로잡는다 (우온정칼국수가 '아시안음식', 무탄이 '양식' 등)
+  if (/칼국수|국밥|찌개|백반|곰탕|설렁탕|순대/.test(r.name) && !/한식|분식/.test(r.category)) r.category = '한식';
+  else if (/^무탄/.test(r._name)) r.category = '중식';
+  else if (/^쿠차라/.test(r._name)) r.category = '양식';       // 멕시칸 (다른 타코집과 같은 분류로)
+  else if (/^그린파이브/.test(r._name)) r.category = '카페/디저트'; // 주스 가게
 
   let items = [];
   try { items = (JSON.parse(r.menu_json || '[]') || []).map(m => ({ n: m.n, p: m.p, i: m.i || '', r: !!m.r })); } catch { /* 형식 오류 */ }
