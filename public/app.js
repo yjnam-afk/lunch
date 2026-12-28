@@ -2092,7 +2092,7 @@ if (!myName(false)) updateLogBtn(); // 로그인 전이면 처음부터 '로그�
 // ══════════ 지도 보기 ══════════
 // 목록과 같은 검색·필터 결과를 지도에 찍는다. 지도 도구(Leaflet)와 지도 그림(OpenStreetMap)은 '지도'를 처음 눌렀을 때만 내려받는다.
 // 같은 건물(백화점·몰)에 있는 가게는 좌표가 겹치므로 한 핀으로 묶어 개수를 보여 주고, 누르면 그 안의 가게 목록이 나온다.
-let mapObj = null, mapLayer = null, mapPins = null, mapLoading = null, mapKey = '';
+let mapFit = null, mapObj = null, mapLayer = null, mapPins = null, mapLoading = null, mapKey = '';
 function loadLeaflet() {
   if (window.L) return Promise.resolve();
   if (mapLoading) return mapLoading;
@@ -2149,9 +2149,12 @@ async function renderMap(list) {
   if (state.view !== 'map') return;
   const L = window.L;
   if (!mapObj) {
-    mapObj = L.map(box, { scrollWheelZoom: false, zoomControl: true }).setView([37.5095, 127.0605], 16);
+    mapObj = L.map(box, { scrollWheelZoom: true, wheelPxPerZoomLevel: 90, zoomControl: false, zoomSnap: 0.5 }).setView([37.5095, 127.0605], 16);
+    L.control.zoom({ position: 'bottomright', zoomInTitle: '확대', zoomOutTitle: '축소' }).addTo(mapObj);
+    // '전체 보기': 확대·이동한 뒤 처음 화면으로 돌아오는 버튼
+    const Fit = L.Control.extend({ options: { position: 'bottomright' }, onAdd() { const b = L.DomUtil.create('button', 'map-fit'); b.type = 'button'; b.textContent = '전체 보기'; L.DomEvent.disableClickPropagation(b); b.onclick = () => mapFit && mapObj.fitBounds(mapFit, { padding: [40, 40], maxZoom: 17 }); return b; } });
+    new Fit().addTo(mapObj);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(mapObj);
-    mapObj.on('click', () => mapObj.scrollWheelZoom.enable()); // 지도를 한 번 눌러야 휠로 확대된다 (페이지 스크롤을 가로채지 않게)
     mapPins = L.layerGroup().addTo(mapObj);
     mapLayer = L.layerGroup().addTo(mapObj);
     mapObj.on('zoomend', drawPins);
@@ -2177,7 +2180,8 @@ async function renderMap(list) {
     const mid = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
     const cy = mid(pts.map(p => p[0])), cx = mid(pts.map(p => p[1]));
     const near = pts.filter(p => Math.hypot((p[0] - cy) * 111000, (p[1] - cx) * 88000) <= 700);
-    mapObj.fitBounds(near.length >= pts.length * 0.6 ? near : pts, { padding: [40, 40], maxZoom: 17 });
+    mapFit = near.length >= pts.length * 0.6 ? near : pts;
+    mapObj.fitBounds(mapFit, { padding: [40, 40], maxZoom: 17 });
   }
 }
 $('#viewSeg').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
