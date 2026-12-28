@@ -1231,3 +1231,9 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 }
 .pin-name.hot { background: var(--accent); color: #fff; }
 .pin-name i { font-style: normal; font-weight: 600; opacity: .65; }
+
+/* 지도 위 글자(이름표·숫자·말풍선·버튼)도 사이트 글꼴로: Leaflet 기본 글꼴(Helvetica/Arial)을 쓰지 않는다 */
+#map.leaflet-container, #map .leaflet-popup-content, #map .leaflet-control { font-family: inherit; }
+#map.leaflet-container { font-size: 14px; line-height: 1.4; }
+.pin-name { font-size: 12px; font-weight: 700; letter-spacing: -.01em; padding: 3px 8px; border-radius: 999px; max-width: 104px; }
+.pin.many { font-weight: 800; letter-spacing: -.02em; }
