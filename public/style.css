@@ -1237,3 +1237,7 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 #map.leaflet-container { font-size: 14px; line-height: 1.4; }
 .pin-name { font-size: 12px; font-weight: 700; letter-spacing: -.01em; padding: 3px 8px; border-radius: 999px; max-width: 104px; }
 .pin.many { font-weight: 800; letter-spacing: -.02em; }
+
+/* ── 공유 버튼 ── */
+.share-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-top: 4px; }
+@media (max-width: 899px) { .dlg-body > .d-cols:first-child .share-btn { margin-right: 46px; } } /* 사진 없을 때 닫기 버튼과 겹치지 않게 */

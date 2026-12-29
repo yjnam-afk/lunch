@@ -1250,6 +1250,29 @@ let draftRating = 0;
 const starClass = n => (n <= draftRating ? 'on' : n - 0.5 === draftRating ? 'half' : '');
 const STAR_WORDS = ['', '다신 안 가요 😵', '그냥 그래요 😐', '괜찮아요 🙂', '맛있어요 😋', '인생 맛집! 🤩'];
 
+// 공유: 휴대폰은 공유 시트(카톡 등), PC는 링크 복사
+async function shareRestaurant(r) {
+  const url = location.origin + location.pathname + '#r' + r.id;
+  const bits = [r.category, r._sig && r._sig.n ? '대표 ' + r._sig.n + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? '도보 ' + r._walk + '분' : ''].filter(Boolean);
+  const text = '오늘 점심 여기 어때요? ' + r._name + (bits.length ? ' (' + bits.join(' · ') + ')' : '');
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title: r._name + ' · MoMuChi', text, url }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const full = text + '\n' + url;
+  try { await navigator.clipboard.writeText(full); }
+  catch {
+    const ta = document.createElement('textarea');
+    ta.value = full; ta.style.cssText = 'position:fixed;opacity:0';
+    $('#dlgDetail').appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* 복사 불가 */ }
+    ta.remove();
+    if (!ok) return void prompt('아래 링크를 복사해서 보내세요', url);
+  }
+  toast('링크를 복사했습니다. 붙여넣어 보내세요');
+}
+
 async function openDetail(id) {
   state.detailId = id;
   state.editReview = null;
@@ -1283,6 +1306,7 @@ function renderDetail(reviews) {
         <h2>${esc(r._name)}${r._new ? ' <span class="new-tag">NEW</span>' : ''}</h2>
         <div class="rating">${ratingHtml(r)}</div>
       </div>
+      <button type="button" class="btn small share-btn" data-act="share"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>공유</button>
     </div>
     ${r._reasons.length ? `<div class="why big">${r._reasons.map(x => `<i>${esc(x)}</i>`).join('')}</div>` : ''}
     <dl class="d-info">
@@ -1649,6 +1673,7 @@ $('#detail').addEventListener('click', async e => {
       state.visitors = await api('GET', `/api/restaurants/${id}/visits`);
       return renderDetail(state.reviews);
     }
+    if (act === 'share') return shareRestaurant(byId(id));
     if (act === 'edit') { $('#dlgDetail').close(); openEdit(id); }
     if (act === 'delete') {
       const r = byId(id);
