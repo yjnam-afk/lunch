@@ -1058,6 +1058,8 @@ function renderHero() {
   $('#partySel').innerHTML = opts(PARTIES.map(p => [p.n, p.n ? '인원 ' + p.label : '인원 상관없음']), state.party);
   $('#prefSel').innerHTML = opts(PREFS, state.pref);
 
+  $('#moodSel').innerHTML = opts([['', '🙂 오늘 기분은? (고르면 추천이 바뀌어요)'], ...MOODS.map(m => [m.key, m.icon + ' ' + m.label])], state.mood);
+  $('#moodSel').classList.toggle('on', !!state.mood);
   $('#moods').innerHTML = MOODS.map(m =>
     `<button type="button" class="mood${state.mood === m.key ? ' on' : ''}" data-mood="${m.key}" aria-pressed="${state.mood === m.key}"><span>${m.icon}</span>${m.label}</button>`).join('');
 }
@@ -1135,6 +1137,8 @@ function render() {
 }
 
 const MINE_TOP = 5;
+// 단골집 이름: 끝의 (지점명)은 따로 감싸 좁은 화면에서는 숨긴다
+const regName = r => { const m = r._name.match(/^(.*?\S)\s*([(（][^)）]*[)）])\s*$/); return m ? esc(m[1]) + '<em class="br"> ' + esc(m[2]) + '</em>' : esc(r._name); };
 function setMine(h) { if (h !== setMine.last) $('#mine').innerHTML = setMine.last = h; }
 function renderMine() {
   const ranked = [...visitInfo].map(([id, v]) => ({ r: byId(id), v })).filter(x => x.r)
@@ -1147,7 +1151,7 @@ function renderMine() {
   const everyone = all.length ? `
     <div class="mine-head all"><h3>모두의 단골집</h3><span class="mine-sub">우리가 가장 많이 간 곳</span></div>
     <div class="regulars">${allShown.map(r =>
-      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${regName(r)}${r.visitor_count > 1 ? ` <small>${r.visitor_count}명</small>` : ''}<b>${r.visit_count}</b></button>`).join('')}</div>` : '';
   if (!ranked.length) {
     setMine.v = '<p class="hint">식권대장으로 로그인하면 결제한 곳이 자동으로 쌓여 단골집이 보이고, 안 가본 곳만 골라 추천받을 수 있어요.</p>' + everyone;
     setMine(setMine.v); return;
@@ -1159,7 +1163,7 @@ function renderMine() {
     <div class="mine-head"><h3>${esc(myName(false))}님의 단골집</h3>
       <button class="link" data-act="log">내 기록 · ${state.visits.length}번 ${ranked.length}곳</button></div>
     <div class="regulars my">${shown.map(({ r, v }) =>
-      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${esc(r._name)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
+      `<button type="button" class="regular" data-id="${r.id}"><span>${iconOf(r)}</span>${regName(r)} <small>${agoText(v.last)}</small><b>${v.count}</b></button>`).join('')}</div>${everyone}`;
   setMine(setMine.v);
 }
 
@@ -2013,6 +2017,11 @@ $('#parties').addEventListener('click', e => {
   state.party = b.dataset.party ? Number(b.dataset.party) : null;
   LS.set('party2', { n: state.party, date: todayKey() });
   state.shuffle = 0; intro(); refilter(true);
+});
+// 모바일: 기분도 옆으로 미는 줄 대신 선택 상자로 고른다 (같은 버튼을 누른 것과 똑같이 처리)
+$('#moodSel').addEventListener('change', e => {
+  const v = e.target.value, b = $('#moods').querySelector('[data-mood="' + (v || state.mood) + '"]');
+  if (b && (v ? state.mood !== v : state.mood)) b.click();
 });
 $('#budgetSel').addEventListener('change', e => {
   state.budget = e.target.value ? Number(e.target.value) : null;

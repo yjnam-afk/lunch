@@ -1294,3 +1294,18 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
   .fsheet #tagChips .chip { background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink); }
   .fsheet #tagChips .chip.on { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 }
+
+/* ── 모바일: 오늘 기분도 옆으로 밀지 않고 선택 상자로 ── */
+@media (max-width: 820px) {
+  .mood-block .moods { display: none; }
+  .mood-sel { padding-top: 11px; padding-bottom: 11px; font-size: 14px; font-weight: 700; }
+  .mood-sel.on { background-color: var(--ink); color: var(--bg); }
+  .mood-sel.on option { color: #111; background: #fff; }
+}
+/* ── 모바일: 단골집도 옆으로 밀지 않고 줄바꿈 ── */
+@media (max-width: 820px) {
+  .regulars { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; gap: 6px; }
+  .regulars .regular { flex: 0 1 auto; max-width: 100%; min-height: 36px; padding: 6px 10px 6px 9px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+}
+.regular .br { font-style: normal; }
+@media (max-width: 820px) { .regular .br { display: none; } }
