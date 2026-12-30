@@ -1177,6 +1177,11 @@ function renderList() {
   $('#tagChips').innerHTML = [...VOCAB.filter(t => present.has(t)), ...[...present].filter(t => !VOCAB.includes(t)).sort()]
     .map(t => chip('#' + t, state.tags.has(t), `data-tag="${esc(t)}"`)).join('');
 
+  { // 모바일: 태그는 접어 두고 버튼으로 펼친다 (고른 태그가 있으면 개수를 보여 준다)
+    const open = $('#browse').classList.contains('tags-open'), n = state.tags.size;
+    $('#tagToggle').innerHTML = '# 태그로 고르기' + (n ? ' <b>' + n + '</b>' : '') + '<i>' + (open ? '접기' : '펼치기') + '</i>';
+    $('#tagToggle').setAttribute('aria-expanded', open);
+  }
   // 목록
   const list = visibleList();
   $('#count').textContent = state.restaurants.length
@@ -1209,7 +1214,7 @@ function renderList() {
       </article>`;
     }).join('');
   }
-  if (state.view === 'map' && state.loaded && heroReady) renderMap(list);
+  if (state.view === 'map' && state.loaded && heroReady && !skipMap) renderMap(list);
   // 입력 중인 검색창이 화면에서 움직이지 않도록 스크롤을 보정한다
   if (anchor) {
     const moved = anchor.getBoundingClientRect().top - before;
@@ -2034,6 +2039,7 @@ $('#catChips').addEventListener('click', e => {
   if (e.target.closest('[data-clear-dish]')) { state.dish = null; return refilter(); }
   const c = e.target.closest('[data-cat]'); if (c) toggle(state.cats, c.dataset.cat);
 });
+$('#tagToggle').addEventListener('click', () => { $('#browse').classList.toggle('tags-open'); renderList(); });
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
 // 더 보기: 보고 있던 자리는 그대로 두고 그 아래로 목록만 이어 붙인다 (버튼을 따라 맨 아래로 끌려가지 않게)
 $('#btnMore').addEventListener('click', () => {
@@ -2176,7 +2182,21 @@ function setView(v) {
 const mapRow = r => `<button type="button" class="map-row" data-id="${r.id}"><span class="map-ico">${iconOf(r)}</span><span class="map-txt"><b>${esc(r._name)}</b>
   <small>${[esc(r.category), r._sig ? esc(r._sig.n) + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? `🚶 ${r._walk}분` : '', ratingShort(r)].filter(Boolean).join(' · ')}</small></span></button>`;
 // 핀 그리기: 지금 확대 정도에서 화면상 가까이 겹치는 가게끼리 한 핀으로 묶는다 (확대하면 풀린다). 핀 아래에 가게 이름을 적는다.
-let mapData = null;
+let mapData = null, skipMap = false;
+// 지도 핀을 누르면 목록에서 그 가게 카드를 강조하고 보이는 곳으로 옮긴다 (목록과 지도가 나란히 보일 때만)
+function markCards(ids) {
+  for (const c of $('#list').querySelectorAll('.pinned')) c.classList.remove('pinned');
+  if (!ids.length || !matchMedia('(min-width: 1100px)').matches) return;
+  const order = visibleList().map(r => r.id), last = Math.max(...ids.map(id => order.indexOf(id)));
+  if (last >= state.limit) { // 아직 '더 보기' 뒤에 있는 가게면 거기까지 펼친다 (핀·말풍선은 그대로 둔다)
+    state.limit = Math.ceil((last + 1) / 24) * 24;
+    skipMap = true; try { renderList(); } finally { skipMap = false; }
+  }
+  const cards = ids.map(id => $('#list').querySelector('[data-id="' + id + '"]')).filter(Boolean);
+  for (const c of cards) c.classList.add('pinned');
+  cards.sort((a, b) => a.offsetTop - b.offsetTop);
+  if (cards[0]) cards[0].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 const pinOf = new Map(); // 가게 id → 그 가게가 들어 있는 핀 (목록에 마우스를 올리면 지도에서 짚어 준다)
 let pinLit = null;
 function lightPin(id) {
@@ -2211,7 +2231,7 @@ function drawPins() {
     // 많이 묶인 핀은 누르면 그 자리를 확대하고, 더 확대할 수 없거나 몇 곳 안 되면 목록을 보여 준다
     const spread = Math.max(...g.map(r => Math.abs(r.lat - lat) * 111000 + Math.abs(r.lng - lng) * 88000));
     if (g.length > 6 && z < 19 && spread > 12) m.on('click', () => mapObj.fitBounds(g.map(r => [r.lat, r.lng]), { padding: [60, 60], maxZoom: Math.min(19, z + 2) }));
-    else m.bindPopup(`<div class="map-pop">${g.length > 1 ? `<p class="map-n">이 자리에 ${g.length}곳</p>` : ''}${g.map(mapRow).join('')}</div>`, { maxWidth: 300, minWidth: 220 });
+    else m.on('popupopen', () => markCards(g.map(r => r.id))).on('popupclose', () => markCards([])).bindPopup(`<div class="map-pop">${g.length > 1 ? `<p class="map-n">이 자리에 ${g.length}곳</p>` : ''}${g.map(mapRow).join('')}</div>`, { maxWidth: 300, minWidth: 220 });
   }
 }
 async function renderMap(list) {
