@@ -78,7 +78,13 @@
         <div class="seg" id="viewSeg" role="group" aria-label="보기 방식"><button type="button" class="on" data-view="list">목록<span class="wide-only">만</span></button><button type="button" data-view="map"><span class="wide-only">목록+</span>지도</button></div>
       </div>
       <div class="filters">
-        <input type="search" id="q" placeholder="이름, 메뉴, 주소, 태그로 검색" autocomplete="off">
+        <div class="frow">
+          <input type="search" id="q" placeholder="이름, 메뉴, 주소, 태그로 검색" autocomplete="off">
+          <button type="button" class="filter-btn" id="btnFilter" aria-haspopup="dialog"></button>
+        </div>
+        <div class="fsheet-bg" id="fsheetBg"></div>
+        <div class="fsheet" id="fsheet">
+        <div class="fsheet-head"><strong>정렬 · 필터</strong><button type="button" class="link" data-fsheet="reset">초기화</button></div>
         <div class="selects">
           <select id="fSort" aria-label="정렬">
             <option value="rec">추천순</option>
@@ -115,9 +121,12 @@
             <option value="4.5">★ 4.5 이상</option>
           </select>
         </div>
+        <p class="fsheet-label">음식 종류</p>
         <div class="chips" id="catChips"></div>
-        <button type="button" class="tag-toggle" id="tagToggle" aria-expanded="false"></button>
+        <p class="fsheet-label">태그</p>
         <div class="chips" id="tagChips"></div>
+        <div class="fsheet-foot"><button type="button" class="btn primary" id="fsheetDone" data-fsheet="close"></button></div>
+        </div>
       </div>
       <div class="map-box" id="mapBox" hidden><div id="map"></div><p class="hint" id="mapNote"></p></div>
       <div class="grid" id="list"></div>

@@ -1177,10 +1177,11 @@ function renderList() {
   $('#tagChips').innerHTML = [...VOCAB.filter(t => present.has(t)), ...[...present].filter(t => !VOCAB.includes(t)).sort()]
     .map(t => chip('#' + t, state.tags.has(t), `data-tag="${esc(t)}"`)).join('');
 
-  { // 모바일: 태그는 접어 두고 버튼으로 펼친다 (고른 태그가 있으면 개수를 보여 준다)
-    const open = $('#browse').classList.contains('tags-open'), n = state.tags.size;
-    $('#tagToggle').innerHTML = '# 태그로 고르기' + (n ? ' <b>' + n + '</b>' : '') + '<i>' + (open ? '접기' : '펼치기') + '</i>';
-    $('#tagToggle').setAttribute('aria-expanded', open);
+  { // 모바일: 필터는 '필터' 버튼을 누르면 아래에서 올라오는 창에 모아 둔다 (고른 조건 개수를 버튼에 보여 준다)
+    const n = state.cats.size + state.tags.size + (state.dish ? 1 : 0) + ['#fPrice', '#fWalk', '#fVisit', '#fRating'].filter(s => $(s).value).length;
+    $('#btnFilter').innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>필터' + (n ? '<b>' + n + '</b>' : '');
+    $('#btnFilter').classList.toggle('on', n > 0);
+    $('#fsheetDone').textContent = visibleList().length + '곳 보기';
   }
   // 목록
   const list = visibleList();
@@ -2039,7 +2040,11 @@ $('#catChips').addEventListener('click', e => {
   if (e.target.closest('[data-clear-dish]')) { state.dish = null; return refilter(); }
   const c = e.target.closest('[data-cat]'); if (c) toggle(state.cats, c.dataset.cat);
 });
-$('#tagToggle').addEventListener('click', () => { $('#browse').classList.toggle('tags-open'); renderList(); });
+const fsheet = on => document.body.classList.toggle('fsheet-open', on);
+$('#btnFilter').addEventListener('click', () => fsheet(true));
+$('#fsheetBg').addEventListener('click', () => fsheet(false));
+$('#fsheet').addEventListener('click', e => { const a = e.target.closest('[data-fsheet]'); if (!a) return; if (a.dataset.fsheet === 'reset') { const q = state.q; resetFilters(); state.q = q; $('#q').value = q; refilter(); } else fsheet(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape') fsheet(false); });
 $('#tagChips').addEventListener('click', e => { const c = e.target.closest('[data-tag]'); if (c) toggle(state.tags, c.dataset.tag); });
 // 더 보기: 보고 있던 자리는 그대로 두고 그 아래로 목록만 이어 붙인다 (버튼을 따라 맨 아래로 끌려가지 않게)
 $('#btnMore').addEventListener('click', () => {

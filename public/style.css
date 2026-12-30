@@ -1260,17 +1260,37 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 #list .pinned { border-radius: var(--r-lg); box-shadow: 0 0 0 3px var(--accent), 0 14px 34px rgba(255, 79, 26, .22); animation: pinnedPop .5s var(--spring, ease-out); }
 @keyframes pinnedPop { 0% { transform: scale(.96); } 60% { transform: scale(1.02); } 100% { transform: none; } }
 
-/* ── 모바일 필터: 옆으로 밀지 않고 한눈에 (줄바꿈) ── */
-.tag-toggle { display: none; }
+/* ── 모바일 필터: 검색 옆 '필터' 버튼 → 아래에서 올라오는 창 ── */
+.frow { display: block; }
+.filter-btn, .fsheet-bg, .fsheet-head, .fsheet-label, .fsheet-foot { display: none; }
+.fsheet { display: contents; }
 @media (max-width: 820px) {
-  .selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; overflow: visible; margin: 0; padding: 0; }
-  .selects select { width: 100%; min-width: 0; text-overflow: ellipsis; }
-  .selects #fSort { grid-column: 1 / -1; }
-  .filters .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; gap: 6px; }
-  .filters .chips .chip { flex: 0 1 auto; }
-  .tag-toggle { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none; padding: 6px 2px; font: inherit; font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; }
-  .tag-toggle b { background: var(--accent); color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 11px; }
-  .tag-toggle i { font-style: normal; margin-left: auto; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
-  #browse:not(.tags-open) #tagChips { display: none; }
-  #tagChips { margin-top: 0; }
+  .frow { display: flex; gap: 8px; align-items: stretch; }
+  .frow input { flex: 1; min-width: 0; }
+  .filter-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; border: 0; border-radius: 999px; padding: 0 16px; background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; }
+  .filter-btn.on { background: var(--ink); color: var(--bg); box-shadow: none; }
+  .filter-btn b { background: var(--accent); color: #fff; border-radius: 999px; min-width: 18px; padding: 1px 6px; font-size: 11px; text-align: center; }
+  .fsheet-bg { display: block; position: fixed; inset: 0; z-index: 90; background: rgba(10, 10, 12, .45); opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .fsheet {
+    display: flex; flex-direction: column; gap: 10px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 91;
+    max-height: 84vh; overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 0;
+    background: var(--bg); border-radius: 24px 24px 0 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .22);
+    transform: translateY(105%); visibility: hidden; transition: transform .32s var(--ease), visibility 0s .32s;
+  }
+  .fsheet-open .fsheet { transform: none; visibility: visible; transition: transform .32s var(--ease); }
+  .fsheet-open .fsheet-bg { opacity: 1; pointer-events: auto; }
+  body.fsheet-open { overflow: hidden; }
+  .fsheet-head { display: flex; justify-content: space-between; align-items: center; }
+  .fsheet-head strong { font-size: 18px; font-weight: 850; }
+  .fsheet-label { display: block; margin: 8px 0 -2px; font-size: 12px; font-weight: 750; color: var(--muted); }
+  .fsheet-foot { display: block; position: sticky; bottom: 0; margin: 6px -18px 0; padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
+  .fsheet-foot .btn { width: 100%; padding: 14px; font-size: 15px; }
+  .fsheet .selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow: visible; margin: 0; padding: 0; }
+  .fsheet .selects select { width: 100%; min-width: 0; text-overflow: ellipsis; padding-top: 11px; padding-bottom: 11px; }
+  .fsheet .selects #fSort { grid-column: 1 / -1; }
+  .fsheet .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; gap: 6px; }
+  .fsheet .chips .chip { flex: 0 1 auto; }
+  .fsheet #tagChips { margin-top: 0; gap: 6px; }
+  .fsheet #tagChips .chip { background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink); }
+  .fsheet #tagChips .chip.on { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 }
