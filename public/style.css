@@ -1241,3 +1241,19 @@ html::-webkit-scrollbar-corner, body::-webkit-scrollbar-corner { background: tra
 /* ── 공유 버튼 ── */
 .share-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-top: 4px; }
 @media (max-width: 899px) { .dlg-body > .d-cols:first-child .share-btn { margin-right: 46px; } } /* 사진 없을 때 닫기 버튼과 겹치지 않게 */
+.sec-btns { display: flex; gap: 8px; flex: none; align-items: center; }
+.sec-btns .share-btn { margin-top: 0; }
+
+/* ── PC: 목록과 지도를 나란히 ── */
+.wide-only { display: none; }
+.leaflet-marker-icon.lit .pin { transform: scale(1.3); box-shadow: 0 0 0 3px var(--accent, #ff5a1f), 0 8px 18px rgba(0, 0, 0, .3); }
+.leaflet-marker-icon.lit .pin-name { background: #16181d; color: #fff; }
+@media (min-width: 1100px) {
+  .wide-only { display: inline; }
+  #browse.as-map { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); column-gap: 24px; align-items: start; }
+  #browse.as-map > * { grid-column: 1 / -1; }
+  #browse.as-map > #list { grid-column: 1; grid-row: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #browse.as-map > .more { grid-column: 1; grid-row: 4; display: flex; }
+  #browse.as-map > #mapBox { grid-column: 2; grid-row: 3 / span 2; position: sticky; top: 16px; }
+  #browse.as-map #map { height: calc(100vh - 64px); min-height: 420px; }
+}

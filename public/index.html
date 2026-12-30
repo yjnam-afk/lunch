@@ -63,7 +63,10 @@
         <div>
           <h2 id="picksTitle">오늘의 추천</h2>
         </div>
-        <button class="btn" id="btnShuffle">🎲 다른 추천</button>
+        <div class="sec-btns">
+          <button class="btn share-btn" id="btnSharePicks" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>공유</button>
+          <button class="btn" id="btnShuffle">🎲 다른 추천</button>
+        </div>
       </div>
       <div class="picks" id="picks"></div>
       <div class="mine" id="mine"></div>
@@ -72,7 +75,7 @@
     <section class="browse" id="browse">
       <div class="sec-head">
         <h2>전체 음식점 <span class="count" id="count"></span></h2>
-        <div class="seg" id="viewSeg" role="group" aria-label="보기 방식"><button type="button" class="on" data-view="list">목록</button><button type="button" data-view="map">지도</button></div>
+        <div class="seg" id="viewSeg" role="group" aria-label="보기 방식"><button type="button" class="on" data-view="list">목록<span class="wide-only">만</span></button><button type="button" data-view="map"><span class="wide-only">목록+</span>지도</button></div>
       </div>
       <div class="filters">
         <input type="search" id="q" placeholder="이름, 메뉴, 주소, 태그로 검색" autocomplete="off">

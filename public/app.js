@@ -1108,6 +1108,7 @@ function render() {
 
   // 추천 카드
   $('#btnShuffle').hidden = state.restaurants.length <= 5;
+  $('#btnSharePicks').hidden = !heroReady || !picks.length;
   // 내용이 그대로인 카드는 다시 튀어 오르지 않게 한다 (바뀐 카드만 등장 효과)
   const cards = picks.map((r, i) => `
       <article class="pick${r.image ? '' : ' noimg'}" data-id="${r.id}" tabindex="0" role="button">
@@ -1251,12 +1252,27 @@ const starClass = n => (n <= draftRating ? 'on' : n - 0.5 === draftRating ? 'hal
 const STAR_WORDS = ['', '다신 안 가요 😵', '그냥 그래요 😐', '괜찮아요 🙂', '맛있어요 😋', '인생 맛집! 🤩'];
 
 // 공유: 휴대폰은 공유 시트(카톡 등), PC는 링크 복사
-async function shareRestaurant(r) {
+function shareRestaurant(r) {
   const url = location.origin + location.pathname + '#r' + r.id;
   const bits = [r.category, r._sig && r._sig.n ? '대표 ' + r._sig.n + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? '도보 ' + r._walk + '분' : ''].filter(Boolean);
   const text = '오늘 점심 여기 어때요? ' + r._name + (bits.length ? ' (' + bits.join(' · ') + ')' : '');
+  return shareOut(r._name + ' · MoMuChi', text, url);
+}
+// 오늘의 추천 묶음 공유
+function sharePicks() {
+  const picks = state.picks || [];
+  if (!picks.length) return;
+  const lines = picks.map((r, i) => {
+    const m = r._item || r._sig;
+    const bits = [m && m.n ? m.n + (m.p ? ' ' + won(m.p) : '') : '', r._walk != null ? '도보 ' + r._walk + '분' : ''].filter(Boolean);
+    return (i + 1) + '. ' + r._name + (bits.length ? ' — ' + bits.join(' · ') : '');
+  });
+  return shareOut('오늘의 추천 · MoMuChi', '오늘 점심 어디 갈까요? MoMuChi 추천\n' + lines.join('\n'), location.origin + location.pathname);
+}
+async function shareOut(title, text, url) {
+  const dlg = document.querySelector('dialog[open]');
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    try { await navigator.share({ title: r._name + ' · MoMuChi', text, url }); return; }
+    try { await navigator.share({ title, text, url }); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
   const full = text + '\n' + url;
@@ -1264,13 +1280,13 @@ async function shareRestaurant(r) {
   catch {
     const ta = document.createElement('textarea');
     ta.value = full; ta.style.cssText = 'position:fixed;opacity:0';
-    $('#dlgDetail').appendChild(ta); ta.select();
+    (dlg || document.body).appendChild(ta); ta.select();
     let ok = false;
     try { ok = document.execCommand('copy'); } catch { /* 복사 불가 */ }
     ta.remove();
     if (!ok) return void prompt('아래 링크를 복사해서 보내세요', url);
   }
-  toast('링크를 복사했습니다. 붙여넣어 보내세요');
+  toast('복사했습니다. 붙여넣어 보내세요');
 }
 
 async function openDetail(id) {
@@ -2027,6 +2043,7 @@ $('#btnMore').addEventListener('click', () => {
   const keep = () => window.scrollTo({ top: y, behavior: 'instant' });
   keep(); requestAnimationFrame(keep);
 });
+$('#btnSharePicks').addEventListener('click', sharePicks);
 $('#btnShuffle').addEventListener('click', e => {
   const b = e.currentTarget; b.classList.remove('spin'); void b.offsetWidth; b.classList.add('spin'); // 주사위 굴리기
   (state.picks || []).forEach((r, i) => shownPenalty.set(r.id, (shownPenalty.get(r.id) || 0) + (i ? 2 : 3)));
@@ -2160,6 +2177,17 @@ const mapRow = r => `<button type="button" class="map-row" data-id="${r.id}"><sp
   <small>${[esc(r.category), r._sig ? esc(r._sig.n) + (r._sig.p ? ' ' + won(r._sig.p) : '') : '', r._walk != null ? `🚶 ${r._walk}분` : '', ratingShort(r)].filter(Boolean).join(' · ')}</small></span></button>`;
 // 핀 그리기: 지금 확대 정도에서 화면상 가까이 겹치는 가게끼리 한 핀으로 묶는다 (확대하면 풀린다). 핀 아래에 가게 이름을 적는다.
 let mapData = null;
+const pinOf = new Map(); // 가게 id → 그 가게가 들어 있는 핀 (목록에 마우스를 올리면 지도에서 짚어 준다)
+let pinLit = null;
+function lightPin(id) {
+  const m = id == null ? null : pinOf.get(id);
+  if (m === pinLit) return;
+  for (const [x, on] of [[pinLit, false], [m, true]]) {
+    const el = x && x.getElement();
+    if (el) { el.classList.toggle('lit', on); x.setZIndexOffset(on ? 2000 : 0); }
+  }
+  pinLit = m;
+}
 function drawPins() {
   if (!mapObj || !mapData) return;
   const L = window.L, z = mapObj.getZoom(), { placed, top } = mapData;
@@ -2170,6 +2198,7 @@ function drawPins() {
     groups.get(k).push(r);
   }
   mapPins.clearLayers();
+  pinOf.clear();
   for (const g of groups.values()) {
     const lat = g.reduce((t, r) => t + r.lat, 0) / g.length, lng = g.reduce((t, r) => t + r.lng, 0) / g.length;
     const hot = g.some(r => top.has(r.id));
@@ -2178,6 +2207,7 @@ function drawPins() {
       html: `<span class="pin${hot ? ' hot' : ''}${g.length > 1 ? ' many' : ''}">${g.length > 1 ? g.length : iconOf(g[0])}</span><span class="pin-name${hot ? ' hot' : ''}">${esc((g.find(r => top.has(r.id)) || g[0])._name.replace(/\s*[(（][^)）]*[)）]\s*$/, ''))}${g.length > 1 ? ` <i>외 ${g.length - 1}</i>` : ''}</span>`,
     });
     const m = L.marker([lat, lng], { icon, title: g.length > 1 ? `${g[0]._name} 외 ${g.length - 1}곳` : g[0]._name, zIndexOffset: hot ? 500 : 0 }).addTo(mapPins);
+    for (const r of g) pinOf.set(r.id, m);
     // 많이 묶인 핀은 누르면 그 자리를 확대하고, 더 확대할 수 없거나 몇 곳 안 되면 목록을 보여 준다
     const spread = Math.max(...g.map(r => Math.abs(r.lat - lat) * 111000 + Math.abs(r.lng - lng) * 88000));
     if (g.length > 6 && z < 19 && spread > 12) m.on('click', () => mapObj.fitBounds(g.map(r => [r.lat, r.lng]), { padding: [60, 60], maxZoom: Math.min(19, z + 2) }));
@@ -2227,7 +2257,10 @@ async function renderMap(list) {
 }
 $('#viewSeg').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
 $('#map').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openDetail(Number(b.dataset.id)); });
-if (LS.get('view', 'list') === 'map') { state.view = 'map'; $('#browse').classList.add('as-map'); $('#mapBox').hidden = false; for (const b of $('#viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === 'map'); }
+$('#list').addEventListener('mouseover', e => { const c = e.target.closest('[data-id]'); if (c && state.view === 'map') lightPin(Number(c.dataset.id)); });
+$('#list').addEventListener('mouseleave', () => lightPin(null));
+// PC 화면에서는 처음부터 목록과 지도를 함께 보여 준다 (직접 고른 적이 있으면 그 선택을 따른다)
+if (LS.get('view', matchMedia('(min-width: 1100px)').matches ? 'map' : 'list') === 'map') { state.view = 'map'; $('#browse').classList.add('as-map'); $('#mapBox').hidden = false; for (const b of $('#viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.view === 'map'); }
 
 { const sk = LS.get('sikdae', null); syncPending = sikdaeLive() && Date.now() - sk.at >= 60000; } // 곧 식권대장 내역을 새로 받을 예정인지
 render();
